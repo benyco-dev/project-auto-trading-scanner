@@ -152,7 +152,7 @@ function ago(stamp) {
   if (isNaN(t)) return { text: esc(stamp), stale: true };
   const h = (Date.now() - t) / 36e5;
   const text = h < 1 ? `${Math.max(1, Math.round(h * 60))}분 전` : h < 48 ? `${Math.round(h)}시간 전` : `${Math.round(h / 24)}일 전`;
-  return { text, stale: h > 30 };   // 하루 넘게 안 바뀌었으면 노란 점 (주말 제외 갱신 주기 = 매일)
+  return { text, stale: h > 80 };   // 평일 매일 갱신이라 주말(금→월 ~72시간)을 넘겨야 노란 점
 }
 
 function spark(curve, capital) {
