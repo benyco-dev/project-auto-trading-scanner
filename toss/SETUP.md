@@ -15,11 +15,8 @@
 2. 설정(Settings) → **Open API** 메뉴
 3. `client_id`, `client_secret` 발급 — **client_secret은 이때 한 번만 보여준다.** 안전한 곳에 즉시 보관.
 4. 같은 화면에서 **허용 IP 목록**에 IP를 등록해야 한다. 등록 안 된 IP로 호출하면 403.
-   → 등록할 IP는 GCE 서버용으로 예약해둔 고정 IP (`auto-trading-scanner-ip`)다.
-   아래 명령으로 직접 조회해서 등록할 것:
-   ```bash
-   gcloud compute addresses describe auto-trading-scanner-ip --region=asia-northeast3 --format="value(address)"
-   ```
+   → 지금은 모의매매만 해서 등록할 고정 IP가 없다. Cloud Run은 나가는 IP가 매번 바뀌므로,
+   실제 주문을 하려면 Cloud NAT에 고정 IP를 붙이고 그 IP를 등록해야 한다.
 
 ## 2. 인증 방식 (OAuth2 Client Credentials)
 
@@ -61,27 +58,19 @@ echo -n "발급받은_client_id"     | gcloud secrets create toss-client-id     
 echo -n "발급받은_client_secret" | gcloud secrets create toss-client-secret --data-file=-
 ```
 
-VM의 서비스 계정에 `roles/secretmanager.secretAccessor`가 있어야 읽을 수 있다
-(`cloud/security-hardening.sh`에서 이미 부여하도록 되어 있음).
+읽을 계정에는 이 시크릿 두 개에만 `roles/secretmanager.secretAccessor`를 준다.
+모의매매 작업 계정(`scanner-job`)에는 일부러 주지 않았다.
 
-VM 안에서 시크릿을 환경변수로 로드:
+시크릿을 환경변수로 로드:
 
 ```bash
 export TOSS_CLIENT_ID="$(gcloud secrets versions access latest --secret=toss-client-id)"
 export TOSS_CLIENT_SECRET="$(gcloud secrets versions access latest --secret=toss-client-secret)"
 ```
 
-### 대안: VM 위에 직접 .env 파일
+### 대안: 로컬 .env 파일
 
-```bash
-gcloud compute ssh auto-trading-scanner --zone=asia-northeast3-a --tunnel-through-iap
-# VM 안에서:
-cat > /opt/auto-trading/.env << 'EOF'
-TOSS_CLIENT_ID=발급받은_client_id
-TOSS_CLIENT_SECRET=발급받은_client_secret
-EOF
-chmod 600 /opt/auto-trading/.env
-```
+`.env`에 `TOSS_CLIENT_ID`, `TOSS_CLIENT_SECRET`을 적고 `chmod 600 .env`. 커밋되지 않는다(.gitignore).
 
 `toss_client.py`는 두 방식 모두 지원한다 — 환경변수가 있으면 그걸 쓰고,
 없으면 `.env` 파일을 찾는다.

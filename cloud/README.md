@@ -1,75 +1,53 @@
-# GCE 자동 스캔 배포
+# Cloud Run 배포
 
-**GitHub push → CI가 Docker 이미지 빌드 → Docker Hub push → GCE VM이 매일 pull + run.**
-텔레그램 등 알림은 붙이지 않았고, 새로 발견된 시그널은 인스턴스 안
-`signals_history.csv`에 계속 쌓인다 (이미 본 시그널은 다시 기록하지 않음).
-
-예전엔 `scanner.py`를 scp로 직접 VM에 올려서 파이썬 venv로 돌렸지만,
-지금은 [`../Dockerfile`](../Dockerfile)로 빌드된 이미지(`<your-dockerhub-user>/auto-trading-scanner`)를
-그대로 받아서 컨테이너로 실행한다 — 코드가 바뀌면 `git push`만 하면 CI가 새 이미지를
-Docker Hub에 올리고, VM은 다음 cron 실행 때 `docker pull`로 최신 이미지를 받는다.
-
-## 구성
+`main`에 푸시하면 GitHub Actions([`deploy.yml`](../.github/workflows/deploy.yml))가 테스트하고,
+이미지를 만들어 Artifact Registry에 올리고, 작업 세 개를 갱신한다. 구조도는
+[맨 위 README](../README.md#매일-자동으로-돌리기-cloud-run)에 있다.
 
 | 파일 | 역할 |
 |---|---|
-| `startup-script.sh` | VM 최초 부팅 시 Docker 설치, 디렉터리 준비 |
-| `deploy.sh` | VM 생성 → Docker 설치까지 자동, 이후 Docker Hub 로그인은 수동 안내 |
-| `check-logs.sh` | 실행 로그 / 누적 시그널 확인 |
-| `delete.sh` | VM 삭제 (과금 중지) |
-| `security-hardening.sh` | IAP 전용 SSH, 최소 권한 서비스 계정, Secure Boot, OS Login 적용 |
+| `cloudrun-entry.sh` | 컨테이너 안에서 실행되는 순서. `MODE`(scan, trade, challenge)로 갈린다 |
+| `cloudrun-deploy.sh` | 작업 세 개를 만들거나 갱신한다. GitHub Actions가 부른다 |
+| `cloudrun-schedule.sh` | 예약을 만들거나 갱신한다 |
+| `challenge-setup.sh` | AI 호출 권한, 지출 상한, GitHub 인증, 이미지 정리 규칙을 준비한다 |
 
-## 사전 준비
+## 처음 한 번
 
-- `gcloud` CLI 설치 및 로그인 (`gcloud auth login`)
-- 프로젝트에 Compute Engine API 활성화 (`gcloud services enable compute.googleapis.com`)
-- 결제 계정이 연결된 프로젝트 (`gcloud config set project <PROJECT_ID>`)
-- Docker Hub에 이미지가 이미 push되어 있을 것 (`.github/workflows/docker-build.yml`이 자동으로 함)
-- 이미지가 private이면 VM용 **읽기 전용(Read-only)** Docker Hub 액세스 토큰
-
-## 배포
+서비스 계정 `scanner-job`(두 버킷에 `storage.objectUser`), 비공개 버킷과 공개 버킷, Artifact
+Registry 저장소 `auto-trading-scanner`가 있어야 한다.
 
 ```bash
-cd cloud
-./deploy.sh
+export P=<your-project> STATE_BUCKET=<private-bucket> SITE_BUCKET=<public-bucket>
+echo | gcloud storage cp - gs://$STATE_BUCKET/live/.keep   # 폴더가 있어야 작업이 시작된다
+# 아직 이미지가 없으니 구글의 예제 이미지로 작업 3개의 틀만 만든다
+IMAGE=us-docker.pkg.dev/cloudrun/container/job:latest ./cloudrun-deploy.sh
+./challenge-setup.sh       # 권한, 지출 상한, GitHub 인증과 시크릿
+git push                   # GitHub Actions가 진짜 이미지로 바꾼다
+./cloudrun-schedule.sh     # 예약 시작
 ```
 
-VM 생성 + Docker 설치까지는 자동으로 되고, 마지막에 Docker Hub 로그인 관련
-남은 수동 단계를 화면에 안내해준다 (자격 증명이라 스크립트에 넣지 않음).
+세 스크립트 모두 다시 실행해도 된다.
 
-`deploy.sh` 상단의 변수로 조정 가능:
-
-- `ZONE` — 기본 `asia-northeast3-a` (서울)
-- `MACHINE_TYPE` — 기본 `e2-small`. 무료 등급을 원하면 `ZONE`을
-  `us-central1-a` 등으로, `MACHINE_TYPE`을 `e2-micro`로 바꾸면 됨
-  (GCP Always Free 대상 리전+타입 조합)
-- `SCAN_ARGS` — 기본 `--universe sp500` (S&P 500 전종목). 특정 종목만
-  보고 싶으면 `--tickers TSLA AAPL NVDA` 등으로 변경
-- `CRON_SCHEDULE` — 기본 UTC 기준 월~금 21:30 (미국 정규장 마감 직후,
-  서머타임에 따라 실제 마감 시각과 ±1시간 오차 있음)
-
-## 결과 확인
+## 자주 쓰는 것
 
 ```bash
-./check-logs.sh
+# 도전 트랙을 실제 장부와 분리된 폴더에서 시험 (AI 비용이 든다)
+echo | gcloud storage cp - gs://$STATE_BUCKET/test/.keep
+gcloud run jobs execute scanner-challenge --project=$P --region=asia-northeast3 --wait \
+  --update-env-vars="DATA_DIR=/data/test,SITE_PREFIX=test-,CHALLENGE_ARGS=--force"
+
+# 잠시 멈추기 / 다시 켜기
+gcloud scheduler jobs pause scanner-challenge --project=$P --location=asia-northeast3
+gcloud scheduler jobs resume scanner-challenge --project=$P --location=asia-northeast3
+
+# 이전 이미지로 되돌리기
+IMAGE=<이전 이미지> ./cloudrun-deploy.sh
 ```
 
-또는 직접 SSH로 들어가서 확인:
+지출 상한에 걸리면 Vertex AI만 멈추고 다음 달 1일에 저절로 풀린다.
 
-```bash
-gcloud compute ssh auto-trading-scanner --zone=asia-northeast3-a
-cat /opt/auto-trading/signals_history.csv
-```
+## 예전 VM 방식
 
-## 비용 / 정리
-
-`e2-small`을 서울 리전에 24시간 켜두면 대략 월 1~2만 원대 과금이 발생한다
-(스캔 자체는 하루 몇 분이면 끝나므로, 비용을 줄이고 싶다면 `e2-micro` +
-Always Free 리전 조합을 쓰거나, Cloud Scheduler + Cloud Run Jobs처럼
-"실행할 때만 과금"되는 서버리스 구조로 바꾸는 걸 고려할 것).
-
-다 쓰고 나면:
-
-```bash
-./delete.sh
-```
+`deploy.sh`, `startup-script.sh`, `install-trading-cron.sh`, `check-logs.sh`, `delete.sh`,
+`security-hardening.sh`와 `../dashboard/publish.sh`, `../dashboard/refresh.sh`는 Compute Engine
+VM에서 cron으로 돌리던 때의 스크립트다. 지금은 쓰지 않는다.

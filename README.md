@@ -100,44 +100,168 @@ MACD(5,25,9) 골든크로스 + 15일 이격도 85% 이하. **청산/손절 규�
 들고 있는 상황의 포트폴리오 복리 효과는 계산하지 않고 트레이드 단위 통계만 봤다. 과거 성과가
 미래 수익을 보장하지 않는다 — 실거래 전에 표본을 늘려서(`--sample` 상향) 직접 검증해볼 것을 권장.
 
-## 매일 자동으로 돌리기 (GCE)
+## 매일 자동으로 돌리기 (Cloud Run)
 
-`run_and_log.py`는 각 종목의 **가장 최근 봉에 새로 뜬** 진입 시그널만 감지해서
-`signals_history.csv`에 누적 기록한다 (이미 본 시그널은 다시 기록하지 않음, 실주문 없음).
-`--equity`/`--risk-pct`를 주면 권장 수량도 같이 기록된다.
+항상 켜진 서버가 없다. 작업(Cloud Run job) 세 개가 정해진 시각에 몇 분 돌고 꺼진다.
+처음에는 VM의 cron이었는데, 하루 16분 쓰려고 24시간 켜 두는 셈이라 옮겼다.
 
-배포 파이프라인: `git push` → GitHub Actions가 [`Dockerfile`](Dockerfile)로 이미지를 빌드해
-Docker Hub에 올림 → Google Compute Engine VM이 cron으로 매일 그 이미지를 pull + run.
-VM 세팅 스크립트는 [`cloud/`](cloud), 자세한 내용은 [`cloud/README.md`](cloud/README.md) 참고.
+| 작업 | 시각 | 하는 일 |
+|---|---|---|
+| `scanner-trade` | 평일 뉴욕 09:45 | RSI(2) 모의 매도 → 매수 → 대시보드 갱신 |
+| `scanner-challenge` | 평일 뉴욕 09:50 | 도전 트랙 성적 갱신, 한 달에 한 번 AI 토론과 종목 교체 |
+| `scanner-scan` | 평일 UTC 21:30 | S&P 500을 훑어 새 시그널 기록 |
+
+매매 시각은 뉴욕 시간대로 건다. UTC로 고정했더니 겨울에는 개장 45분 전에 돌아 모든 체결이
+전날 종가로 기록된 적이 있다. 휴장일에는 건너뛴다.
+
+### 1. GCP 구조와 권한
+
+```mermaid
+flowchart TB
+  GH["GitHub Actions<br/>신원: deploy-scanner"]
+  subgraph S["서울 리전 asia-northeast3"]
+    direction TB
+    SCH["Cloud Scheduler"]
+    AR["Artifact Registry<br/>컨테이너 이미지"]
+    JOB["Cloud Run job 3개<br/>신원: scanner-job"]
+    ST[("비공개 버킷<br/>장부, 토론 원본")]
+    PUB[("공개 버킷<br/>대시보드 데이터")]
+  end
+  subgraph G["전역 (리전 없음)"]
+    direction TB
+    AI["Vertex AI<br/>Gemini"]
+    CAP["월 지출 상한"]
+  end
+  PAGE["GitHub Pages<br/>대시보드 화면"]
+  GH -->|"이미지 올리기"| AR
+  GH -->|"작업 갱신"| JOB
+  SCH -->|"이 작업만 실행"| JOB
+  AR -->|"이미지"| JOB
+  JOB -->|"읽기, 쓰기"| ST
+  JOB -->|"AI 호출만"| AI
+  CAP -.->|"넘으면 멈춤"| AI
+  JOB -->|"쓰기"| PUB
+  PUB -->|"누구나 읽기"| PAGE
+```
+
+VPC와 존에 놓인 리소스는 없다. 키 파일도 없다 — 작업은 서비스 계정으로, GitHub는
+Workload Identity Federation으로 인증하고, 이 저장소의 `main`에서만 배포할 수 있다.
+
+| 서비스 | 왜 썼나 |
+|---|---|
+| Cloud Run jobs | 도는 몇 분만 과금된다 |
+| Cloud Scheduler | cron 대신. 뉴욕 시간대로 걸면 서머타임을 알아서 따라간다 |
+| Cloud Storage | 장부는 비공개 버킷(버전 관리), 대시보드 데이터는 공개 버킷 |
+| Vertex AI | AI 토론. API 키 없이 서비스 계정으로 부른다 |
+| Artifact Registry | Cloud Run이 가져갈 이미지. 최근 3개만 남긴다 |
+| IAM | 작업 계정의 AI 권한은 "모델 호출" 하나뿐인 사용자 지정 역할 |
+| Cloud Billing 지출 상한 | 한도를 넘으면 Vertex AI만 멈춘다. 프로젝트의 다른 앱은 그대로 돈다 |
+
+### 2. 실행 흐름 (`scanner-challenge`)
+
+```mermaid
+flowchart TB
+  A["평일 뉴욕 09:50"] --> B{"오늘 장이<br/>열렸나?"}
+  B -->|"휴장"| X["아무것도 안 함"]
+  B -->|"열림"| C{"이번 달에<br/>담았나?"}
+  C -->|"아직"| D["시세, 재무 수집"]
+  D --> E["QQQ 10개월선 판단"]
+  D --> F["AI 5명 토론<br/>점수, 반박, 최종 점수"]
+  F --> G["코드가 상위 10종목 선정"]
+  E --> H["모의 장부 기록"]
+  G --> H
+  C -->|"담음"| R["세 트랙 성적 계산"]
+  H --> R
+  R --> P["공개 버킷에 올림"]
+  F -.->|"실패"| N["알림<br/>다음 거래일에 이어서"]
+```
+
+### 3. 배포 흐름
+
+```mermaid
+flowchart TB
+  A["main에 푸시"] --> B["test_checks.py"]
+  B -->|"통과"| C["이미지 빌드"]
+  C --> D["Artifact Registry"]
+  D --> E["작업 3개 갱신"]
+```
+
+준비 스크립트와 순서는 [`cloud/README.md`](cloud/README.md)에 있다.
+
+## 도전 트랙: SPY를 이길 수 있을까
+
+[`challenge/`](challenge) 는 "사서 그냥 들고 있기"를 이길 방법이 있는지 보는 모의 실험이다.
+세 트랙이 같은 날 $10,000로 시작하고, 수수료 0.1%와 배당을 똑같이 반영한다.
+
+| 트랙 | 규칙 |
+|---|---|
+| SPY 보유 | 사서 그대로 둔다. 이겨야 할 기준 |
+| QQQ 10개월선 | 월말 종가가 10개월 평균보다 높으면 QQQ, 아니면 단기국채(BIL) |
+| AI 토론 | 다섯 투자 원칙(버핏·린치·버리·하워드 막스·드러켄밀러)을 적용한 AI가 S&P 100을 채점하고 서로 반박한다. 최종 점수 평균 상위 10종목을 같은 비중으로 |
+
+- **AI는 점수만 매긴다.** 종목 선정, 비중, 장부는 코드가 한다. 지어낸 종목은
+  버리고, 빠뜨린 점수는 중립으로 세고, 5%를 넘게 빠뜨리면 다시 묻는다.
+- **과거로 검증하지 않는다.** 모델은 이미 과거 주가를 학습했으므로 백테스트 성적은 뜻이 없다.
+  앞으로의 기록만 본다.
+- **10종목 수익률만 보지 않는다.** 실력과 운을 가르는 데 몇 년이 걸린다. 100종목 점수를 모두
+  저장해서 점수 순서와 다음 달 수익률 순서가 맞았는지를 매달 잰다.
+- **토론은 답을 받을 때마다 저장한다.** 중간에 실패하면 다음 거래일에 남은 것만 부른다.
+
+AI의 의견은 공개된 투자 원칙을 적용한 것이고 실제 인물의 의견이 아니다.
+
+### 앱 내부 경계
+
+```mermaid
+flowchart TB
+  subgraph NEW["도전 도메인 (challenge)"]
+    direction TB
+    RUN["run.py<br/>데이터 받기, AI 호출, 저장"]
+    CORE["core.py<br/>규칙, 점수 검증, 장부 계산<br/>외부 접속 없음"]
+    RUN --> CORE
+  end
+  subgraph OLD["RSI(2) 도메인"]
+    O1["strategies.py, toss, dashboard"]
+  end
+  SH["scanner.py<br/>시세 조회, 휴장일 확인"]
+  D1[("도전 장부, 토론 원본")]
+  D2[("RSI(2) 장부")]
+  NEW -->|"자기 장부만"| D1
+  OLD -->|"자기 장부만"| D2
+  NEW --> SH
+  OLD --> SH
+```
+
+두 도메인은 서로의 장부를 읽지 않는다. 함께 쓰는 것은 시세 조회와 휴장일 확인뿐이라 한쪽이
+고장 나도 다른 쪽 기록은 그대로다. 계산을 `core.py`에 모아 둔 덕에 네트워크 없이 테스트한다.
+
+```bash
+# 로컬에서 지금 한 번 돌려 보기 (Vertex AI 비용이 든다)
+GOOGLE_CLOUD_PROJECT=<your-project> ./.venv/bin/python -m challenge.run --dir ./_challenge --out docs/challenge.json --force
+```
 
 ## 모의매매 대시보드
 
-모의매매 결과를 눈으로 보는 정적 페이지. 자본 규모별 자산 곡선, 청산 완료 트레이드,
-보유 중 포지션(현재가·평가손익·손절까지 남은 거리)을 한 페이지에 모은다.
-수수료는 모든 체결에 0.1%(왕복 0.2%)를 반영해서, 수수료 차감 전/후를 나란히 보여준다.
-
 공개 주소: <https://benyco-dev.github.io/project-auto-trading-scanner/>
 
-**매일 자동 갱신된다.** VM이 미국장 마감 후 장부로 `paper.json`을 만들어 공개 GCS
-버킷에 올리고([`dashboard/publish.sh`](dashboard/publish.sh)), 페이지가 그 JSON을 읽어
-그린다. 저장소에는 코드만 두고 실행 산출물(장부·집계)은 커밋하지 않으며, VM에
-저장소 쓰기 권한도 주지 않는다 — VM은 버킷 하나에만 쓸 수 있다.
+- `index.html`: RSI(2) 모의매매. 자본 규모별 자산 곡선, 청산한 트레이드, 보유 중 포지션
+- `challenge.html`: 도전 트랙. 세 트랙 비교, AI가 고른 종목과 토론 요약
+
+작업이 장부로 JSON을 만들어 공개 버킷에 올리면 페이지가 읽어 그린다. 저장소에는 코드만 두고
+실행 산출물(장부·집계)은 커밋하지 않는다. 화면은 브라우저에서만 그린다 — 렌더러를 파이썬·JS
+양쪽에 두면 둘이 어긋나기 때문이다. 계산([`dashboard/report.py`](dashboard/report.py)의
+`build_report`)은 I/O가 없는 순수 함수라 가짜 장부로 테스트한다.
 
 ```bash
-./dashboard/refresh.sh      # (선택) 로컬 미리보기용. 장부 받아 docs/paper.json 생성
-open 'docs/index.html?data=paper.json'
+# 로컬 미리보기: docs/paper.json 이나 docs/challenge.json 을 두고
+python3 -m http.server -d docs 8000   # http://localhost:8000/?data=paper.json
 ```
-
-계산 로직([`dashboard/report.py`](dashboard/report.py)의 `build_report`)은 I/O가 없는
-순수 함수라 `test_checks.py`에서 가짜 장부로 그대로 검증한다. 화면은 브라우저에서만
-그린다 — 렌더러를 파이썬·JS 양쪽에 두면 둘이 어긋나기 때문이다.
 
 ## 실제 주문 실행 (토스증권 API)
 
 [`toss/`](toss) 에 토스증권 Open API 클라이언트가 있다. API 키 발급 방법은
 [`toss/SETUP.md`](toss/SETUP.md) 참고.
 
-**의도적으로 cron에 연결하지 않았다** — 시그널을 찾는 것과 실제로 돈을 움직이는 것은
+**의도적으로 예약 작업에 연결하지 않았다** — 시그널을 찾는 것과 실제로 돈을 움직이는 것은
 분리된 결정이어야 한다고 봐서, `toss/place_orders.py`는 사람이 직접 실행하는 수동 도구로
 남겨뒀다. 기본은 항상 dry-run(미리보기)이고, 실제 주문은 `--live` 플래그 +
 `TOSS_LIVE_TRADING=CONFIRM` 환경변수 두 가지를 모두 줘야 나간다 (이중 안전장치).
@@ -153,23 +277,23 @@ TOSS_LIVE_TRADING=CONFIRM ./.venv/bin/python -m toss.place_orders --account-seq 
 ## 참고
 
 - 데이터는 `yfinance`를 통해 무료로 가져온다 (지연 시세, 실거래용 아님).
-- 실제 매수/매도는 `toss/`에 구현되어 있지만 자동 실행되지 않는다. cron(`run_and_log.py`)은
-  시그널을 찾아 기록하는 것까지만 하고, 주문은 사람이 `place_orders.py`를 직접 실행할 때만 나간다.
+- 실제 매수/매도는 `toss/`에 구현되어 있지만 자동 실행되지 않는다. 예약 작업은
+  기록과 모의 체결까지만 하고, 실제 주문은 사람이 `place_orders.py`를 직접 실행할 때만 나간다.
 - 투자 조언이 아니다. 위 백테스트는 참고용 통계일 뿐, 실거래 결과를 보장하지 않는다.
 
 ## 원본 강의 시리즈와의 대응 관계
 
 출처: 유튜브 "자동매매" 강의 시리즈 (1강: https://www.youtube.com/watch?v=7VG7ugLu6qs).
 이 시리즈를 참고해서 시작했고, 목표가 달라진 세 지점을 다르게 구현했다:
-텔레그램 알림 대신 로그 파일 누적, GitHub Actions 대신 GCE VM cron, 그리고 영상의 MACD+이격도
+텔레그램 알림 대신 로그 파일 누적, GitHub Actions 대신 Cloud Run, 그리고 영상의 MACD+이격도
 로직 대신 위 백테스트로 검증한 `rsi2_trend`를 기본 전략으로 사용.
 
 | 강의 | 강의에서 하는 것 | 이 repo에서 대신하는 것 |
 |---|---|---|
 | 1강 | MACD+이격도 매매 로직 정의 + `scanner.py` 작성 | [`strategies.py`](strategies.py)의 `legacy`로 보존, 기본값은 `rsi2_trend`로 교체 |
-| 2강 | GitHub Actions 등록 + 텔레그램 봇 알림 | [`run_and_log.py`](run_and_log.py)의 `signals_history.csv` 누적 로그 (알림 없음). 자동 실행은 GitHub Actions가 아니라 [`cloud/`](cloud) GCE VM cron이 담당, 배포는 Docker Hub 이미지를 pull하는 방식 |
-| 3강 (예고) | Cloudflare Worker로 평일 정오 자동 트리거 | 이미 GCE cron이 스케줄링을 담당하므로 불필요 |
-| 이후 (예상) | 토스증권 API로 실제 매수/매도 실행 | [`toss/`](toss) 구현 완료. 단, cron에는 안 붙이고 사람이 `place_orders.py`를 직접 실행할 때만 주문이 나가도록 분리 |
+| 2강 | GitHub Actions 등록 + 텔레그램 봇 알림 | [`run_and_log.py`](run_and_log.py)의 `signals_history.csv` 누적 로그 (알림 없음). 자동 실행은 GitHub Actions 예약이 아니라 Cloud Scheduler가 Cloud Run job을 깨우는 방식([`cloud/`](cloud)) |
+| 3강 (예고) | Cloudflare Worker로 평일 정오 자동 트리거 | Cloud Scheduler가 담당하므로 불필요 |
+| 이후 (예상) | 토스증권 API로 실제 매수/매도 실행 | [`toss/`](toss) 구현 완료. 단, 예약 작업에는 안 붙이고 사람이 `place_orders.py`를 직접 실행할 때만 주문이 나가도록 분리 |
 
 2강까지는 종목 리스트를 약 1,280개(강의 자료 수동 목록)로 스캔하지만, 이 repo는
 `--universe sp500`으로 위키피디아에서 S&P 500 종목을 그때그때 가져와 스캔한다.
