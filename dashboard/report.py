@@ -4,7 +4,7 @@ dashboard/report.py
 
 모의매매 장부(paper_orders_*.csv)를 읽어 대시보드용 JSON을 만든다.
 
-장부는 VM에만 있고 저장소에는 커밋하지 않는다(*.csv는 .gitignore). VM이 매일
+장부는 비공개 버킷에만 있고 저장소에는 커밋하지 않는다(*.csv는 .gitignore). 작업이 매일
 이 JSON을 만들어 공개 GCS 버킷에 올리고, GitHub Pages의 정적 페이지가 그걸
 읽어 그린다 — 저장소에 쓰기 권한을 주지 않고도 매일 갱신된다.
 

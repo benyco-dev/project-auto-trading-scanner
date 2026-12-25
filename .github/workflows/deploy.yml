@@ -1,0 +1,69 @@
+name: 테스트, 이미지 빌드, 배포
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  R: asia-northeast3
+
+jobs:
+  # 외부 패키지를 설치해 실행하는 단계라, 배포 권한(id-token)이 있는 작업과 떼어 놓는다
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -q -r requirements.txt
+          python test_checks.py
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # GCP에 키 없이 인증한다 (Workload Identity Federation)
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_SA_EMAIL }}
+          token_format: access_token
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ${{ env.R }}-docker.pkg.dev
+          username: oauth2accesstoken
+          password: ${{ steps.auth.outputs.access_token }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          provenance: false   # 켜 두면 푸시마다 항목이 여러 개 생겨 '최근 3개 보관'이 한 번치가 된다
+          tags: ${{ env.R }}-docker.pkg.dev/${{ secrets.GCP_PROJECT }}/auto-trading-scanner/app:${{ github.sha }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: 작업 3개 갱신
+        env:
+          P: ${{ secrets.GCP_PROJECT }}
+          IMAGE: ${{ env.R }}-docker.pkg.dev/${{ secrets.GCP_PROJECT }}/auto-trading-scanner/app:${{ github.sha }}
+          STATE_BUCKET: ${{ secrets.STATE_BUCKET }}
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+        run: ./cloud/cloudrun-deploy.sh
