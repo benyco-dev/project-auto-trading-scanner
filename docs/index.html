@@ -7,101 +7,12 @@
 <meta name="description" content="RSI(2) 평균회귀 전략 자동매매 봇의 모의매매(paper trading) 결과. 실제 주문은 체결되지 않습니다.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<style>
-  :root {
-    --bg:#0b0b0d; --card:#151518; --card2:#1b1b1f; --line:#26262b; --text:#ececf0; --muted:#8a8a94;
-    --up:#ff5f5f; --down:#4f8dff; --accent:#4f8dff; --good:#3ecf8e;
-    --c1:#4f8dff; --c2:#f0773d; --c3:#3ecf8e; --c4:#d9a43a; --c5:#b07cff;
-  }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font-family:Pretendard,system-ui,sans-serif;
-         line-height:1.5; font-size:15px; }
-  .wrap { max-width:1280px; margin:0 auto; padding:0 16px 64px; }
-  .muted { color:var(--muted); }
-  .num { text-align:right; font-variant-numeric:tabular-nums; }
-  .up { color:var(--up); } .down { color:var(--down); }
-
-  /* 상단 내비 */
-  .nav { display:flex; align-items:center; gap:20px; padding:14px 0; border-bottom:1px solid var(--line);
-         overflow-x:auto; white-space:nowrap; }
-  .brand { font-weight:700; }
-  .tabs { display:flex; gap:4px; }
-  .tabs a { padding:6px 12px; border-radius:8px; color:var(--muted); text-decoration:none; font-weight:500; }
-  .tabs a:hover { color:var(--text); }
-  .tabs a[aria-current="page"] { background:var(--card2); color:var(--text); }
-
-  /* 현황 헤더 */
-  .head { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:22px 0 16px; }
-  .head h1 { font-size:1.35rem; margin:0 6px 0 0; }
-  .pill { display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:20px;
-          background:var(--card2); border:1px solid var(--line); font-size:0.85rem; color:var(--muted); }
-  .pill b { color:var(--text); font-weight:600; }
-  .dot { width:7px; height:7px; border-radius:50%; background:var(--good); }
-  .dot.stale { background:var(--c4); }
-
-  .notice { background:#141b2a; border:1px solid #27406e; color:#b9cdf5; border-radius:10px;
-            padding:12px 16px; margin-bottom:16px; font-size:0.9rem; }
-  .notice.err { background:#2a1414; border-color:#6e2727; color:#f5b9b9; }
-
-  /* KPI 카드 */
-  .kpis { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.2fr; gap:14px; margin-bottom:14px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
-  .kpi .label { font-size:0.85rem; color:var(--muted); margin-bottom:6px; }
-  .kpi .big { font-size:2rem; font-weight:700; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
-  .kpi .mid { font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; }
-  .kpi .sub { font-size:0.85rem; color:var(--muted); margin-top:4px; }
-  .cmp { display:flex; flex-direction:column; gap:8px; margin-top:4px; }
-  .cmp-row { display:grid; grid-template-columns:62px 1fr 64px; align-items:center; gap:8px; font-size:0.85rem; }
-  .cmp-row.cur { font-weight:600; }
-
-  /* 섹션 */
-  .section { margin-bottom:14px; }
-  .sec-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; margin-bottom:14px; }
-  .sec-head h2 { font-size:1rem; margin:0; }
-  .sec-head .muted { font-size:0.85rem; }
-
-  .bar { height:8px; background:var(--card2); border-radius:4px; overflow:hidden; display:flex; }
-  .bar span { display:block; height:100%; }
-  .alloc { width:100%; border-collapse:collapse; font-size:0.9rem; }
-  .alloc th { color:var(--muted); font-weight:500; font-size:0.8rem; text-align:left; padding:0 8px 8px; }
-  .alloc td { padding:7px 8px; }
-  .alloc td.name { white-space:nowrap; width:120px; }
-  .alloc td.barcell { width:55%; }
-  .sw { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:8px; }
-
-  .spark { width:100%; height:140px; display:block; }
-  .baseline { stroke:var(--muted); stroke-dasharray:3 4; stroke-width:1; }
-
-  /* 표 */
-  .scroll { overflow-x:auto; }
-  table.data { width:100%; border-collapse:collapse; font-size:0.9rem; }
-  .data th { color:var(--muted); font-weight:500; font-size:0.8rem; padding:8px 10px; text-align:left;
-             border-bottom:1px solid var(--line); white-space:nowrap; }
-  .data td { padding:11px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  .data tr:last-child td { border-bottom:none; }
-  .data td.tk { font-weight:600; }
-  .data td.dim { color:var(--muted); }
-  .tag { font-size:0.75rem; padding:2px 8px; border-radius:6px; background:var(--card2); border:1px solid var(--line); }
-  .tag-stop { color:var(--down); } .tag-target_sma { color:var(--up); }
-  .more { margin-top:10px; background:none; border:1px solid var(--line); color:var(--muted); border-radius:8px;
-          padding:7px 14px; font:inherit; font-size:0.85rem; cursor:pointer; }
-  .more:hover { color:var(--text); }
-
-  footer { color:var(--muted); font-size:0.8rem; margin-top:28px; }
-  a { color:var(--accent); }
-
-  @media (max-width: 960px) { .kpis { grid-template-columns:1fr 1fr; } }
-  @media (max-width: 560px) {
-    .kpis { grid-template-columns:1fr; }
-    .kpi .big { font-size:1.7rem; }
-    .alloc td.barcell { width:35%; }
-  }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="wrap">
   <nav class="nav">
-    <span class="brand">RSI(2) 모의매매</span>
+    <div class="pages"><a href="index.html" aria-current="page">RSI(2) 모의매매</a><a href="challenge.html">도전 트랙</a></div>
     <div class="tabs" id="tabs" aria-label="가정 자본"></div>
   </nav>
 
@@ -127,33 +38,9 @@
   </footer>
 </div>
 
+<script src="common.js"></script>
 <script>
-// 데이터는 VM이 매일 올리는 공개 GCS 객체에서 읽는다. 저장소에는 코드만 두고
-// 실행 산출물(장부·집계)은 커밋하지 않기 위해서다.
-const DATA_URL = "https://storage.googleapis.com/paper-trading-dashboard/paper.json";
-// 로컬에서 ?data=paper.json 으로 붙여 미리보기할 수 있다. 상대 경로만 허용 —
-// 외부 주소를 받으면 남이 만든 링크로 임의 JSON을 이 페이지에 그릴 수 있다.
-const q = new URLSearchParams(location.search).get("data");
-const src = q && !q.includes(":") && !q.startsWith("//") && !q.startsWith("\\") ? q : DATA_URL;
-
 const COLORS = ["--c1", "--c2", "--c3", "--c4", "--c5"].map((c) => `var(${c})`);
-const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (v, d = 2) => v == null || isNaN(v) ? "—" :
-  Number(v).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-const usd = (v, d = 2) => v == null || isNaN(v) ? "—" : (v < 0 ? "-$" : "$") + fmt(Math.abs(v), d);
-// 한국식: 수익 빨강, 손실 파랑
-const cls = (v) => v > 0 ? "up" : v < 0 ? "down" : "";
-const signed = (v, suffix = "", money = false) => v == null || isNaN(v) ? '<span class="muted">—</span>' :
-  `<span class="${cls(v)}">${v > 0 ? "+" : ""}${money ? usd(v) : fmt(v)}${suffix}</span>`;
-
-function ago(stamp) {
-  const t = Date.parse(String(stamp).replace(" UTC", "Z").replace(" ", "T"));
-  if (isNaN(t)) return { text: esc(stamp), stale: true };
-  const h = (Date.now() - t) / 36e5;
-  const text = h < 1 ? `${Math.max(1, Math.round(h * 60))}분 전` : h < 48 ? `${Math.round(h)}시간 전` : `${Math.round(h / 24)}일 전`;
-  return { text, stale: h > 80 };   // 평일 매일 갱신이라 주말(금→월 ~72시간)을 넘겨야 노란 점
-}
 
 function spark(curve, capital) {
   if (!curve || curve.length < 2) return '<p class="muted">자산 곡선을 그리기엔 데이터가 부족합니다.</p>';
@@ -283,24 +170,11 @@ function render() {
   document.querySelector("[data-more]")?.addEventListener("click", () => { shown += 30; render(); });
 }
 
-fetch(src, { cache: "no-store" })
-  .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-  .then((data) => {
-    rep = data;
-    const a = ago(rep.generated_at);
-    document.getElementById("fresh").innerHTML = `갱신 <b>${a.text}</b>`;
-    document.getElementById("dot").classList.toggle("stale", a.stale);
-    render();
-    window.addEventListener("hashchange", () => { shown = PAGE; render(); });
-  })
-  .catch((e) => {
-    document.getElementById("fresh").textContent = "불러오기 실패";
-    document.getElementById("dot").classList.add("stale");
-    const n = document.getElementById("notice");
-    n.classList.add("err");
-    n.innerHTML = `⚠ 데이터를 불러오지 못했습니다 (${esc(e.message)}). VM이 매일 올리는 ` +
-      `<a href="${DATA_URL}">paper.json</a>을 읽습니다.`;
-  });
+load("https://storage.googleapis.com/paper-trading-dashboard/paper.json", (data) => {
+  rep = data;
+  render();
+  window.addEventListener("hashchange", () => { shown = PAGE; render(); });
+});
 </script>
 </body>
 </html>
