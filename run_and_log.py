@@ -40,7 +40,7 @@ def load_seen(path: str) -> set[tuple[str, str, str]]:
     return set(zip(df["ticker"], df["date"], df["strategy"]))
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser(description="최신 시그널 탐지 + 신규 시그널만 누적 로그에 기록 (실주문 없음)")
     add_ticker_args(parser)
     add_strategy_args(parser)
@@ -68,12 +68,13 @@ def main() -> None:
 
     run_time = datetime.now(timezone.utc).isoformat(timespec="seconds")
     seen = load_seen(args.history_file)
-    new_rows = []
+    new_rows, missed = [], 0
 
     print(f"[{run_time}] 전략={args.strategy} {len(tickers)}개 종목 스캔 시작")
     for ticker in tickers:
         df = fetch_history(ticker, args.history)
         if df is None or len(df) < 30:
+            missed += 1
             continue
         sig = latest_signal_fn(df, params)
         if sig is None:
@@ -95,9 +96,13 @@ def main() -> None:
             }
         )
 
+    # 시세를 못 받은 날과 시그널이 없는 날을 구분한다. 1로 끝나야 알림이 간다
+    failed = missed > 0.2 * len(tickers)
+    if failed:
+        print(f"[{run_time}] 시세를 못 받은 종목이 {missed}/{len(tickers)}개입니다")
     if not new_rows:
         print(f"[{run_time}] 새로운 시그널 없음")
-        return
+        return int(failed)
 
     new_df = pd.DataFrame(new_rows)
     write_header = not os.path.exists(args.history_file)
@@ -108,6 +113,7 @@ def main() -> None:
         qty_str = f", 권장수량 {row['suggested_qty']}주" if row["suggested_qty"] is not None else ""
         stop_str = f", 손절 {row['stop_price']}" if row["stop_price"] is not None else ""
         print(f"  - {row['ticker']} {row['date']} 진입 {row['entry_price']}{stop_str}{qty_str}")
+    return int(failed)
 
 
 if __name__ == "__main__":
