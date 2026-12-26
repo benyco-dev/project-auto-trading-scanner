@@ -212,11 +212,12 @@ def test_round_trips_add_up_to_equity():
     closed, held = core.round_trips(plan, px, eq, 1000, .001)
     a, b = closed[0], held[0]
     assert (a["ticker"], a["entry_date"], a["exit_date"]) == ("A", "2027-01-04", "2027-02-01") and len(closed) == 1
-    assert round(a["pct"], 6) == 100 and round(a["pnl"], 6) == 499.5          # 수수료를 뺀 999의 절반이 두 배
+    assert round(a["pnl"], 6) == 499.5 - 1.499                                # 999의 절반이 두 배, 수수료 후
+    assert round(a["pct"], 6) == round(a["pnl"] / 499.5 * 100, 6)
     put = (499.5 * 28 + eq.iloc[1] * 1) / 29                                  # B에 넣은 돈: 28일은 절반, 하루는 전부
     assert b["entry_date"] == "2027-01-04" and round(b["pct"], 6) == round(b["pnl"] / put * 100, 6)   # 산 날은 그대로다
     assert round(a["fee"], 6) == round(b["fee"], 6) == .5 + .999               # A는 사고 다 팔고, B는 사고 더 샀다
-    assert round(1000 + a["pnl"] + b["pnl"] - a["fee"] - b["fee"], 6) == round(eq.iloc[-1], 6)
+    assert round(1000 + a["pnl"] + b["pnl"] - b["fee"], 6) == round(eq.iloc[-1], 6)
 
 
 def test_scores_are_checked_and_ranked():

@@ -196,8 +196,9 @@ def round_trips(events: list[tuple[str, dict[str, float]]], adj: pd.DataFrame, e
                 capital: float = CAPITAL, fee: float = FEE) -> tuple[list[dict], list[dict]]:
     """장부를 (판 종목, 들고 있는 종목)으로 나눈다. equity는 simulate가 돌려준 일별 자산.
 
-    pnl은 배당 포함, 수수료 전 손익이고 fee는 그 종목을 사고팔며 낸 수수료다. 계속 뽑힌 종목은 달마다
-    비중만 다시 맞추므로 한 번 산 것으로 센다. 손익을 다 더하고 수수료를 빼면 자산이 늘어난 만큼과 같다.
+    pnl은 배당 포함 손익이다. RSI(2) 장부(dashboard/report.py)처럼 판 종목은 수수료 후, 들고 있는 종목은
+    수수료 전이다. fee는 그 종목을 사고팔며 낸 수수료다. 계속 뽑힌 종목은 달마다 비중만 다시 맞추므로 한 번
+    산 것으로 센다. 손익을 다 더하고 들고 있는 종목의 fee를 빼면 자산이 늘어난 만큼과 같다.
     pct는 pnl을 평균 투입액(보유 일수로 가중)으로 나눈 값이다. 주가 등락률을 쓰면 중간에 투입액이 바뀐
     종목은 손익과 부호가 어긋난다.
     """
@@ -217,6 +218,8 @@ def round_trips(events: list[tuple[str, dict[str, float]]], adj: pd.DataFrame, e
             p["put"] += put[t] * (end - start).days
             p["days"] += (end - start).days
     live = list(held.values())
+    for p in closed:
+        p["pnl"] -= p["fee"]
     for p in closed + live:
         put, held_days = p.pop("put"), p.pop("days")
         p["pct"] = p["pnl"] * held_days / put * 100 if put else 0.0   # 오늘 산 종목은 아직 0

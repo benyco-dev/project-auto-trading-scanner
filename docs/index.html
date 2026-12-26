@@ -45,7 +45,8 @@
 <script src="common.js?v=2"></script>
 <script>
 const box = (id) => document.getElementById(id);
-const dates = (rep) => rep.tracks.find((t) => t.key === "spy").curve.map((p) => p.date);   // 가장 먼저 시작하는 트랙
+const spyOf = (rep) => rep.tracks.find((t) => t.key === "spy");
+const dates = (rep) => spyOf(rep).curve.map((p) => p.date);   // SPY가 가장 먼저 시작한다
 const key = (k) => `<span class="key" style="background:var(--t-${esc(k)})"></span>`;
 
 // 첫 기록이 올라오기 전에 그릴 빈 장부. 첫 토론은 1월 4일 밤이고, 실패하면 8일(다섯째 거래일)까지 매일 다시 한다.
@@ -57,13 +58,30 @@ const EMPTY = {
     curve: [], open: [], closed: [] })),
 };
 
+const RULE = {
+  ai: "다섯 AI가 토론해 매달 10종목을 고릅니다",
+  qqq: "10개월 평균보다 높으면 QQQ, 아니면 단기국채를 듭니다",
+  spy: "사서 그대로 둡니다",
+};
+const versus = (t, rep) => `${t.key === "spy" ? "이겨야 할 기준" : `SPY보다 ${signed(t.total_pct - spyOf(rep).total_pct, "%p")}`} · 최대 낙폭 ${fmt(t.drawdown, 1)}%`;
+
+// 첫 탭(전체 보기): 세 트랙의 보유 종목과 판 종목을 합친 가짜 트랙. of는 그 종목이 속한 트랙
+function together(tracks) {
+  const rows = (k) => tracks.flatMap((t) => t[k].map((p) => ({ ...p, of: t }))), closed = rows("closed");
+  return { key: "all", name: "전체 보기", open: rows("open"), closed, realized: +closed.reduce((s, c) => s + c.pnl, 0).toFixed(2),
+    win_rate: closed.length ? fmt(closed.filter((c) => c.pnl > 0).length / closed.length * 100, 1) : null };
+}
+const TRACK = ["트랙", "", (p) => key(p.of.key) + esc(p.of.key.toUpperCase())];
+
+const cards = (rep) => `<div class="kpis three">${rep.tracks.map((t) => kpi(key(t.key) + esc(t.name), usd(t.equity),
+  `${signed(t.total_pct, "%")} · ${versus(t, rep)}<br>${RULE[t.key]}`, "big")).join("")}</div>`;
+
 function kpis(t, rep) {
-  const spy = rep.tracks.find((x) => x.key === "spy"), invested = t.open.reduce((s, p) => s + worth(p), 0);
+  const invested = t.open.reduce((s, p) => s + worth(p), 0);
   return `<div class="kpis">` +
     kpi("총자산", usd(t.equity), `투자 ${usd(invested, 0)} · 현금 ${usd(Math.max(0, t.equity - invested), 0)} · 시작 ${usd(rep.capital, 0)}`, "big") +
-    kpi("수익률 (수수료 후)", signed(t.total_pct, "%"),
-      `${t === spy ? "이겨야 할 기준" : `SPY보다 ${signed(t.total_pct - spy.total_pct, "%p")}`} · 최대 낙폭 ${fmt(t.drawdown, 1)}%`) +
-    kpi("평가손익", signed(t.unrealized, "", true), `실현 ${signed(t.realized, "", true)} · 수수료 ${usd(t.fees)}`) +
+    kpi("수익률 (수수료 후)", signed(t.total_pct, "%"), versus(t, rep)) +
+    kpi("평가손익", signed(t.unrealized, "", true), `실현 ${signed(t.realized, "", true)} · 총 수수료 ${usd(t.fees)}`) +
     compare(rep.tracks, t, (x) => esc(x.key.toUpperCase())) + `</div>`;
 }
 
@@ -79,13 +97,14 @@ function curve(rep) {
       days.reverse().slice(0, 60))}</details>`);
 }
 
-function drawChart(t, rep) {   // 고른 트랙(t)은 굵게 맨 위에, 나머지는 흐리게
+function drawChart(t, rep) {   // 고른 트랙(t)은 굵게 맨 위에, 나머지는 흐리게. 전체 보기에서는 셋 다 같게
   const el = box("chart"), days = dates(rep);
   if (!el) return;
   const W = el.clientWidth, H = 260, L = 58, R = 12, T = 10, B = 26;
-  const lines = [...rep.tracks.filter((x) => x !== t), t].map((x) => {
+  const lines = [...rep.tracks].sort((a, b) => (b === t) - (a === t)).map((x) => {   // 고른 트랙이 맨 앞
     const at = Object.fromEntries(x.curve.map((p) => [p.date, p.equity]));
-    return { key: x.key, name: x.name, on: x === t, v: days.map((d) => at[d]) };
+    return { key: x.key, name: x.name, v: days.map((d) => at[d]),
+      look: t.key === "all" ? 'stroke-width="2"' : x === t ? 'stroke-width="2.5"' : 'stroke-width="1.5" opacity=".55"' };
   });
   const all = lines.flatMap((l) => l.v).filter((v) => v != null).concat(rep.capital);
   const raw = (Math.max(...all) - Math.min(...all)) / 4 || 1, mag = 10 ** Math.floor(Math.log10(raw));
@@ -98,7 +117,7 @@ function drawChart(t, rep) {   // 고른 트랙(t)은 굵게 맨 위에, 나머�
     ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>
       <text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v, 0)}</text>`).join("")}
     <line x1="${L}" x2="${W - R}" y1="${y(rep.capital)}" y2="${y(rep.capital)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4"/>
-    ${lines.map((l) => `<path d="${path(l.v)}" fill="none" stroke="var(--t-${esc(l.key)})" stroke-width="${l.on ? 2.5 : 1.5}" opacity="${l.on ? 1 : .55}" stroke-linejoin="round" stroke-linecap="round"/>`).join("")}
+    ${[...lines].reverse().map((l) => `<path d="${path(l.v)}" fill="none" stroke="var(--t-${esc(l.key)})" ${l.look} stroke-linejoin="round" stroke-linecap="round"/>`).join("")}
     <text x="${L}" y="${H - 6}">${esc(days[0])}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(days.at(-1))}</text>
     <g id="cross" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="var(--muted)"/>
       ${lines.map((l) => `<circle r="4.5" fill="var(--t-${esc(l.key)})" stroke="var(--card)" stroke-width="2"/>`).join("")}</g>
@@ -114,7 +133,7 @@ function drawChart(t, rep) {   // 고른 트랙(t)은 굵게 맨 위에, 나머�
       if (n != null) { c.setAttribute("cx", x(at)); c.setAttribute("cy", y(n)); }
     });
     tip.innerHTML = `<div class="muted">${esc(days[at])}</div>` +
-      [lines.at(-1), ...lines.slice(0, -1)].map((l) => `<div>${key(l.key)}<b>${usd(l.v[at], 0)}</b> <span class="muted">${esc(l.name)}</span></div>`).join("");
+      lines.map((l) => `<div>${key(l.key)}<b>${usd(l.v[at], 0)}</b> <span class="muted">${esc(l.name)}</span></div>`).join("");
     tip.hidden = false;
     const w = tip.offsetWidth; tip.style.left = `${Math.max(0, x(at) + 14 + w > W ? x(at) - w - 14 : x(at) + 14)}px`;
   };
@@ -126,24 +145,25 @@ function drawChart(t, rep) {   // 고른 트랙(t)은 굵게 맨 위에, 나머�
 }
 
 const NOTE = {   // 왜 이 종목을 들고 있는지
-  ai: ({ ai }) => ai ? `${esc(ai.month)} 토론 · ${fmt(ai.count, 0)}종목 중 평균 점수 상위 ${ai.picks.length}개 · 손익률은 평균 투입액 기준` : "다섯 AI가 토론해 매달 고르는 10종목",
-  qqq: ({ qqq: q }) => q ? `월말 종가 ${usd(q.close)}가 10개월 평균 ${usd(q.average)}보다 ${q.above ? "높아서 QQQ를" : "낮거나 같아서 단기국채를"} 들고 있습니다`
-    : "월말 종가가 10개월 평균보다 높으면 QQQ, 아니면 단기국채(BIL)",
-  spy: () => "사서 그대로 둡니다",
+  all: () => "세 트랙을 합친 목록 · 비중은 각 트랙 안에서의 비율",
+  ai: ({ ai }) => ai ? `${esc(ai.month)} 토론 · ${fmt(ai.count, 0)}종목 중 평균 점수 상위 ${ai.picks.length}개 · 손익률은 평균 투입액 기준` : RULE.ai,
+  qqq: ({ qqq: q }) => q ? `월말 종가 ${usd(q.close)}가 10개월 평균 ${usd(q.average)}보다 ${q.above ? "높아서 QQQ를" : "낮거나 같아서 단기국채를"} 들고 있습니다` : RULE.qqq,
+  spy: () => RULE.spy,
 };
 
 function holdings(t, rep) {
   const picks = Object.fromEntries((rep.ai?.picks ?? []).map((p) => [p.ticker, p])), ai = t.key === "ai";
   return section("보유 종목", NOTE[t.key](rep), table([
+    ...(t.key === "all" ? [TRACK] : []),
     ["종목", "tk", (p) => esc(p.ticker)],
     ...(ai ? [["평균 점수", "num", (p) => fmt(picks[p.ticker]?.score, 1)]] : []),
     ["평가액", "num", (p) => usd(p.value)],
     ["손익률", "num", (p) => signed(p.pct, "%")],
     ["평가손익", "num", (p) => signed(p.pnl, "", true)],
-    ["비중", "num", (p) => fmt(p.value / t.equity * 100, 1) + "%"],
+    ["비중", "num", (p) => fmt(p.value / (p.of ?? t).equity * 100, 1) + "%"],
     ["매수일", "num dim", (p) => esc(p.entry_date)],
     ...(ai ? [["높게 본 이유", "why", (p) => esc(picks[p.ticker]?.why)]] : []),
-  ], [...t.open].sort((a, b) => picks[b.ticker]?.score - picks[a.ticker]?.score), rep.start ? `${esc(rep.start)}에 처음 삽니다.` : "보유 중인 종목이 없습니다."));
+  ], t.open, rep.start ? `${esc(rep.start)}에 처음 삽니다.` : "보유 중인 종목이 없습니다."));
 }
 
 function debate(ai) {
@@ -170,6 +190,7 @@ const SOLD = [
   ["기간", "num dim", (c) => `${esc(c.entry_date)} → ${esc(c.exit_date)}`],
 ];
 const NEVER = {
+  all: "아직 판 종목이 없습니다.",
   ai: "아직 판 종목이 없습니다. 매달 토론에서 상위 10개에 들지 못한 종목을 팝니다.",
   qqq: "아직 판 종목이 없습니다. 월말 종가가 10개월 평균을 넘거나 내려가면 갈아탑니다.",
   spy: "사서 그대로 두는 방법이라 파는 종목이 없습니다.",
@@ -177,17 +198,20 @@ const NEVER = {
 
 // 기존 방법은 한 줄로 보여준다. 자세한 화면은 rsi2.html
 const old = (rep) => `<section class="card section strip"><h2>기존 방법 RSI(2)</h2>
-  <span class="muted">${esc(rep.tracks[0].curve[0]?.date)}부터</span>${rep.tracks.map((t) =>
+  <span class="muted">${esc(rep.tracks[0].curve[0]?.date)}부터 · 갱신 ${ago(rep.generated_at).text}</span>${rep.tracks.map((t) =>
     `<span><span class="muted">${usd(t.capital, 0)} →</span> <b>${usd(t.equity, 0)}</b> ${signed(t.total_pct, "%")}</span>`).join("")}
   <a href="rsi2.html">보유 종목과 매매일지 보기</a></section>`;
 
 const DATA = "https://storage.googleapis.com/paper-trading-dashboard/";
 load(DATA + "challenge.json", (rep) => {
-  rep.tracks.reverse();   // AI 토론을 첫 탭에, 기준인 SPY를 마지막에
-  tabs(rep.tracks, (t) => esc(t.name), (t) => {
-    box("top").innerHTML = kpis(t, rep);
-    box("body").innerHTML = curve(rep) + allocation(t) + holdings(t, rep) + (t.key === "ai" ? debate(rep.ai) : "") +
-      journal(t, SOLD, NEVER[t.key]) + (t.key === "ai" ? skill(rep.skill) : "");
+  rep.tracks.reverse();   // AI 토론, QQQ, SPY(기준) 순서로
+  const score = Object.fromEntries((rep.ai?.picks ?? []).map((p) => [p.ticker, p.score]));
+  rep.tracks.forEach((t) => t.open.sort((a, b) => score[b.ticker] - score[a.ticker]));   // AI가 높게 본 순서로
+  tabs([together(rep.tracks), ...rep.tracks], (t) => esc(t.name), (t) => {
+    const all = t.key === "all", ai = t.key === "ai";
+    box("top").innerHTML = all ? cards(rep) : kpis(t, rep);
+    box("body").innerHTML = curve(rep) + (all ? "" : allocation(t)) + holdings(t, rep) + (ai ? debate(rep.ai) : "") +
+      journal(t, all ? [TRACK, ...SOLD] : SOLD, NEVER[t.key]) + (ai ? skill(rep.skill) : "");
     drawChart(t, rep);
     onresize = () => drawChart(t, rep);
   });

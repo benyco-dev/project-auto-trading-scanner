@@ -84,7 +84,8 @@ a { color:var(--accent); }
 
 @media (max-width: 960px) { .kpis { grid-template-columns:1fr 1fr; } .data td.why { white-space:nowrap; } }
 @media (max-width: 560px) {
-  .nav { flex-wrap:wrap; gap:6px 20px; }
+  .nav, .tabs { flex-wrap:wrap; }
+  .nav { gap:6px 20px; }
   .kpis { grid-template-columns:1fr; }
   .kpi .big { font-size:1.7rem; }
   .alloc td.barcell { width:35%; }
@@ -100,6 +101,7 @@ a { color:var(--accent); }
 
 /* 도전 트랙. 세 트랙 색은 어두운 카드 위에서 색약 구분 검사를 통과한 조합 */
 :root { --t-spy:#3987e5; --t-qqq:#d95926; --t-ai:#199e70; }
+.three { grid-template-columns:repeat(3,1fr); }
 .strip { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 26px; padding:14px 20px; font-variant-numeric:tabular-nums; }
 .strip h2 { font-size:1rem; margin:0 -14px 0 0; }
 .strip a { margin-left:auto; font-size:0.85rem; }
@@ -119,4 +121,4 @@ a { color:var(--accent); }
 .side p { margin:6px 0 0; }
 details { margin-top:12px; } summary { cursor:pointer; color:var(--muted); font-size:0.9rem; }
 details li { margin:6px 0; }
-@media (max-width: 760px) { .sides { grid-template-columns:1fr; } .strip a { margin-left:0; } }
+@media (max-width: 760px) { .three, .sides { grid-template-columns:1fr; } .strip a { margin-left:0; } }
