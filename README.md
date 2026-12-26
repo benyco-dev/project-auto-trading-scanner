@@ -243,8 +243,8 @@ GOOGLE_CLOUD_PROJECT=<your-project> ./.venv/bin/python -m challenge.run --dir ./
 
 공개 주소: <https://benyco-dev.github.io/project-auto-trading-scanner/>
 
-- `index.html`: RSI(2) 모의매매. 자본 규모별 자산 곡선, 청산한 트레이드, 보유 중 포지션
-- `challenge.html`: 도전 트랙. 세 트랙 비교, AI가 고른 종목과 토론 요약
+- `index.html`: 첫 화면. 도전 트랙(세 트랙 비교, AI가 고른 종목과 토론 요약)과 RSI(2) 요약
+- `rsi2.html`: RSI(2) 모의매매. 자본 규모별 자산 곡선, 청산한 트레이드, 보유 중 포지션
 
 작업이 장부로 JSON을 만들어 공개 버킷에 올리면 페이지가 읽어 그린다. 저장소에는 코드만 두고
 실행 산출물(장부·집계)은 커밋하지 않는다. 화면은 브라우저에서만 그린다 — 렌더러를 파이썬·JS
@@ -253,7 +253,7 @@ GOOGLE_CLOUD_PROJECT=<your-project> ./.venv/bin/python -m challenge.run --dir ./
 
 ```bash
 # 로컬 미리보기: docs/paper.json 이나 docs/challenge.json 을 두고
-python3 -m http.server -d docs 8000   # http://localhost:8000/?data=paper.json
+python3 -m http.server -d docs 8000   # localhost:8000/?data=challenge.json, /rsi2.html?data=paper.json
 ```
 
 ## 실제 주문 실행 (토스증권 API)

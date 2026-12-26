@@ -13,7 +13,7 @@ dashboard/report.py
                   I/O 없음 — 테스트에서 가짜 데이터로 그대로 호출할 수 있다.
   main()          I/O 껍데기. CSV 읽기, yfinance 조회, JSON 쓰기.
 
-화면은 docs/index.html이 이 JSON을 읽어 그린다. 렌더러를 파이썬과 JS 양쪽에
+화면은 docs/rsi2.html이 이 JSON을 읽어 그린다. 렌더러를 파이썬과 JS 양쪽에
 두면 둘이 어긋나므로 브라우저 한 곳에만 둔다.
 
 사용:

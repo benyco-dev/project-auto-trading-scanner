@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RSI(2) 모의매매</title>
+<meta name="description" content="RSI(2) 평균회귀 전략 자동매매 봇의 모의매매(paper trading) 결과. 실제 주문은 체결되지 않습니다.">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <div class="pages"><a href="index.html">도전 트랙</a><a href="rsi2.html" aria-current="page">RSI(2) 모의매매</a></div>
+    <div class="tabs" id="tabs" aria-label="가정 자본"></div>
+  </nav>
+
+  <div class="head">
+    <h1>RSI(2) 현황</h1>
+    <span class="pill"><span class="dot" id="dot"></span><span id="fresh">불러오는 중…</span></span>
+    <span class="pill">수수료 <b>0.1%</b></span>
+    <span class="pill">리스크 <b>1%</b>/트레이드</span>
+  </div>
+
+  <div class="notice" id="notice">
+    <strong>모의매매입니다.</strong> 실제 주문은 나가지 않았고, 같은 전략을 가정 자본으로 굴린 기록입니다.
+    수수료는 토스증권 미국주식 0.1%(왕복 0.2%)를 모든 체결에 반영했습니다.
+  </div>
+
+  <div id="body"></div>
+
+  <footer>
+    전략: 200일선 위 + RSI(2)&lt;5 진입 · SMA10 익절 / ATR×2.5 손절 / 20거래일 시간청산 · 하루 최대 5종목<br>
+    시세 출처 Yahoo Finance(지연) ·
+    글꼴 <a href="https://github.com/orioncactus/pretendard">Pretendard</a> (SIL OFL 1.1) ·
+    <a href="https://github.com/benyco-dev/project-auto-trading-scanner">소스 코드</a>
+  </footer>
+</div>
+
+<script src="common.js"></script>
+<script>
+const COLORS = ["--c1", "--c2", "--c3", "--c4", "--c5"].map((c) => `var(${c})`);
+
+function spark(curve, capital) {
+  if (!curve || curve.length < 2) return '<p class="muted">자산 곡선을 그리기엔 데이터가 부족합니다.</p>';
+  const w = 1000, h = 140, vals = curve.map((c) => c.equity);
+  const lo = Math.min(...vals, capital), hi = Math.max(...vals, capital), span = (hi - lo) || 1;
+  const y = (v) => (h - 6 - (v - lo) / span * (h - 12)).toFixed(1);
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${y(v)}`).join(" ");
+  const color = vals[vals.length - 1] >= capital ? "var(--up)" : "var(--down)";
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="spark" role="img"
+    aria-label="자산 곡선 ${esc(curve[0].date)}~${esc(curve[curve.length - 1].date)}">
+    <line x1="0" y1="${y(capital)}" x2="${w}" y2="${y(capital)}" class="baseline" vector-effect="non-scaling-stroke"/>
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+function kpis(t, rep) {
+  const invested = t.open.reduce((s, p) => s + p.qty * (p.now ?? p.entry), 0);
+  const cost = t.open.reduce((s, p) => s + p.qty * p.entry, 0);
+  const cash = t.equity - invested;
+  const unrlPct = cost ? t.unrealized / cost * 100 : null;
+  const best = Math.max(...rep.tracks.map((x) => Math.abs(x.total_pct)), 0.01);
+  const cmp = rep.tracks.map((x) => `
+    <div class="cmp-row ${x.capital === t.capital ? "cur" : ""}">
+      <span>$${fmt(x.capital / 1000, 0)}k</span>
+      <div class="bar"><span style="width:${(Math.abs(x.total_pct) / best * 100).toFixed(1)}%;
+        background:${x.total_pct >= 0 ? "var(--up)" : "var(--down)"}"></span></div>
+      <span class="num">${signed(x.total_pct, "%")}</span>
+    </div>`).join("");
+  return `<div class="kpis">
+    <div class="card kpi"><div class="label">총자산</div>
+      <div class="big">${usd(t.equity)}</div>
+      <div class="sub">투자 ${usd(invested, 0)} · 현금 ${usd(cash, 0)} · 시작 ${usd(t.capital, 0)}</div></div>
+    <div class="card kpi"><div class="label">수익률 (수수료 후)</div>
+      <div class="mid">${signed(t.total_pct, "%")}</div>
+      <div class="sub">수수료 전 ${signed(t.gross_pct, "%")} · 수수료 ${usd(t.fees)}</div></div>
+    <div class="card kpi"><div class="label">평가손익</div>
+      <div class="mid">${signed(t.unrealized, "", true)}</div>
+      <div class="sub">${signed(unrlPct, "%")} · 매입 ${usd(cost, 0)} · 실현 ${signed(t.realized, "", true)}</div></div>
+    <div class="card kpi"><div class="label">트랙별 수익률</div><div class="cmp">${cmp}</div></div>
+  </div>`;
+}
+
+function allocation(t) {
+  const rows = [...t.open]
+    .map((p) => ({ ...p, mv: p.qty * (p.now ?? p.entry) }))
+    .sort((a, b) => b.mv - a.mv);
+  const total = t.equity || 1;
+  const cash = total - rows.reduce((s, p) => s + p.mv, 0);
+  const body = rows.map((p, i) => `
+    <tr><td class="name"><span class="sw" style="background:${COLORS[i % COLORS.length]}"></span>${esc(p.ticker)}</td>
+      <td class="barcell"><div class="bar"><span style="width:${(p.mv / total * 100).toFixed(1)}%;
+        background:${COLORS[i % COLORS.length]}"></span></div></td>
+      <td class="num">${fmt(p.mv / total * 100, 1)}%</td>
+      <td class="num">${signed(p.pct, "%")}</td>
+      <td class="num">${p.to_stop == null ? "—" : fmt(p.to_stop, 1) + "%"}</td></tr>`).join("");
+  return `<section class="card section">
+    <div class="sec-head"><h2>자산배분</h2><span class="muted">총자산 대비 비중 · 손절까지 = 현재가에서 손절가까지 남은 거리</span></div>
+    <div class="scroll"><table class="alloc">
+      <thead><tr><th>종목</th><th></th><th class="num">비중</th><th class="num">수익률</th><th class="num">손절까지</th></tr></thead>
+      <tbody>${body}
+        <tr><td class="name"><span class="sw" style="background:var(--muted)"></span>현금</td>
+          <td class="barcell"><div class="bar"><span style="width:${Math.max(0, cash / total * 100).toFixed(1)}%;
+            background:var(--muted)"></span></div></td>
+          <td class="num">${fmt(cash / total * 100, 1)}%</td><td></td><td></td></tr>
+      </tbody></table></div>
+  </section>`;
+}
+
+function holdings(t) {
+  const total = t.equity || 1;
+  const rows = [...t.open].sort((a, b) => b.entry_date.localeCompare(a.entry_date)).map((p) => {
+    const mv = p.qty * (p.now ?? p.entry);
+    return `<tr><td class="tk">${esc(p.ticker)}</td><td class="num">${fmt(p.qty, 0)}</td>
+      <td class="num dim">${usd(p.entry)}</td><td class="num">${usd(p.now)}</td>
+      <td class="num">${usd(mv)}</td><td class="num">${signed(p.pct, "%")}</td>
+      <td class="num">${signed(p.pnl, "", true)}</td><td class="num">${fmt(mv / total * 100, 1)}%</td>
+      <td class="num dim">${usd(p.stop)}</td><td class="num dim">${esc(p.entry_date)}</td></tr>`;
+  }).join("") || '<tr><td colspan="10" class="muted">보유 중인 종목이 없습니다.</td></tr>';
+  return `<section class="card section">
+    <div class="sec-head"><h2>보유 종목</h2><span class="muted">${t.open.length}종목 · 현재가는 마지막 갱신 시점 지연 시세</span></div>
+    <div class="scroll"><table class="data">
+      <thead><tr><th>종목</th><th class="num">수량</th><th class="num">진입가</th><th class="num">현재가</th>
+        <th class="num">평가액</th><th class="num">손익률</th><th class="num">평가손익</th><th class="num">비중</th>
+        <th class="num">손절가</th><th class="num">매수일</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+  </section>`;
+}
+
+const PAGE = 15;
+function closedTrades(t, limit) {
+  const all = [...t.closed].sort((a, b) => b.exit_date.localeCompare(a.exit_date));
+  const reasons = {};
+  all.forEach((c) => { const k = c.reason.split("(")[0]; reasons[k] = (reasons[k] || 0) + 1; });
+  const pills = Object.entries(reasons).map(([k, v]) => `<span class="tag tag-${esc(k)}">${esc(k)} ${v}</span>`).join(" ");
+  const rows = all.slice(0, limit).map((c) => `
+    <tr><td class="tk">${esc(c.ticker)}</td><td class="num">${fmt(c.qty, 0)}</td>
+      <td class="num dim">${usd(c.entry)}</td><td class="num">${usd(c.exit)}</td>
+      <td><span class="tag tag-${esc(c.reason.split("(")[0])}">${esc(c.reason)}</span></td>
+      <td class="num">${signed(c.pct, "%")}</td><td class="num">${signed(c.pnl, "", true)}</td>
+      <td class="num dim">${esc(c.entry_date)} → ${esc(c.exit_date)}</td></tr>`).join("")
+    || '<tr><td colspan="8" class="muted">아직 청산된 트레이드가 없습니다.</td></tr>';
+  const more = all.length > limit ? `<button class="more" data-more>더 보기 (${all.length - limit}건 남음)</button>` : "";
+  return `<section class="card section" id="closed">
+    <div class="sec-head"><h2>매매일지</h2>
+      <span class="muted">청산 ${all.length}건 · 승률 ${t.win_rate == null ? "—" : t.win_rate + "%"} · 실현 ${signed(t.realized, "", true)}</span>
+      ${pills}</div>
+    <div class="scroll"><table class="data">
+      <thead><tr><th>종목</th><th class="num">수량</th><th class="num">진입</th><th class="num">청산</th>
+        <th>사유</th><th class="num">수익률</th><th class="num">손익(수수료후)</th><th class="num">기간</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>${more}
+  </section>`;
+}
+
+let rep = null, shown = PAGE;
+
+function render() {
+  const caps = rep.tracks.map((t) => String(t.capital));
+  const key = caps.includes(location.hash.slice(1)) ? location.hash.slice(1) : caps[0];
+  const t = rep.tracks.find((x) => String(x.capital) === key);
+  document.getElementById("tabs").innerHTML = rep.tracks.map((x) =>
+    `<a href="#${x.capital}"${String(x.capital) === key ? ' aria-current="page"' : ""}>$${fmt(x.capital, 0)}</a>`).join("");
+  document.getElementById("body").innerHTML =
+    kpis(t, rep) +
+    `<section class="card section"><div class="sec-head"><h2>자산 곡선</h2>
+      <span class="muted">${esc(t.curve[0]?.date ?? "")} ~ ${esc(t.curve.at(-1)?.date ?? "")} · 점선 = 시작 자본</span></div>
+      ${spark(t.curve, t.capital)}</section>` +
+    allocation(t) + holdings(t) + closedTrades(t, shown);
+  document.querySelector("[data-more]")?.addEventListener("click", () => { shown += 30; render(); });
+}
+
+load("https://storage.googleapis.com/paper-trading-dashboard/paper.json", (data) => {
+  rep = data;
+  render();
+  window.addEventListener("hashchange", () => { shown = PAGE; render(); });
+});
+</script>
+</body>
+</html>

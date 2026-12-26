@@ -1,4 +1,4 @@
-// 두 화면(index.html, challenge.html)이 함께 쓰는 것
+// 두 화면(index.html, rsi2.html)이 함께 쓰는 것
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, d = 2) => v == null || isNaN(v) ? "—" :
@@ -19,7 +19,7 @@ function ago(stamp) {
 
 // 데이터는 매일 작업이 올리는 공개 GCS 객체에서 읽는다. 저장소에는 코드만 두고
 // 실행 산출물(장부·집계)은 커밋하지 않기 위해서다.
-// 로컬에서는 ?data=paper.json 으로 붙여 미리보기할 수 있다. 같은 출처만 허용한다 — 외부 주소를
+// 로컬에서는 rsi2.html?data=paper.json 으로 붙여 미리보기할 수 있다. 같은 출처만 허용한다 — 외부 주소를
 // 받으면 남이 만든 링크로 임의 JSON을 이 페이지에 그릴 수 있다. 글자를 검사하면 "/\다른주소"처럼
 // 새는 길이 남으므로, 브라우저가 해석한 결과의 출처를 비교한다.
 function dataSrc(url) {
@@ -31,10 +31,19 @@ function dataSrc(url) {
   } catch { return url; }   // 주소로 읽을 수 없는 값
 }
 
-function load(url, draw) {
+function load(url, draw, before) {   // before: 첫 기록이 아직 없을 때(404) 대신 그릴 것
   fetch(dataSrc(url), { cache: "no-store" })
-    .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+    .then((r) => {
+      if (r.status === 404 && before) return null;
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    })
     .then((data) => {
+      if (!data) {
+        document.getElementById("fresh").textContent = "시작 전";
+        document.getElementById("dot").classList.add("stale");
+        return before();
+      }
       const a = ago(data.generated_at);
       document.getElementById("fresh").innerHTML = `갱신 <b>${a.text}</b>`;
       document.getElementById("dot").classList.toggle("stale", a.stale);
