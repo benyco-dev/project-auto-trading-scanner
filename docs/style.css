@@ -4,7 +4,7 @@
   --c1:#4f8dff; --c2:#f0773d; --c3:#3ecf8e; --c4:#d9a43a; --c5:#b07cff;
 }
 * { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font-family:Pretendard,system-ui,sans-serif;
+body { margin:0; background:var(--bg); color:var(--text); font-family:"Pretendard Variable",Pretendard,system-ui,sans-serif;
        line-height:1.5; font-size:15px; }
 .wrap { max-width:1280px; margin:0 auto; padding:0 16px 64px; }
 .muted { color:var(--muted); }
