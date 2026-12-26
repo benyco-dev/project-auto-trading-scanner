@@ -45,9 +45,3 @@ IMAGE=<이전 이미지> ./cloudrun-deploy.sh
 ```
 
 지출 상한에 걸리면 Vertex AI만 멈추고 다음 달 1일에 저절로 풀린다.
-
-## 예전 VM 방식
-
-`deploy.sh`, `startup-script.sh`, `install-trading-cron.sh`, `check-logs.sh`, `delete.sh`,
-`security-hardening.sh`와 `../dashboard/publish.sh`, `../dashboard/refresh.sh`는 Compute Engine
-VM에서 cron으로 돌리던 때의 스크립트다. 지금은 쓰지 않는다.
