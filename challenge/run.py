@@ -271,15 +271,21 @@ def report(folder: Path, events: list[dict]) -> dict:
         if not plan:
             continue
         eq, weights = core.simulate(plan, px)
-        since = px.loc[plan[-1][0]:]
-        tracks.append({
-            "key": key, "name": name, "equity": round(float(eq.iloc[-1]), 2),
-            "total_pct": round((eq.iloc[-1] / core.CAPITAL - 1) * 100, 2),
-            "drawdown": round(float((eq / eq.cummax() - 1).min()) * 100, 2),
+        closed, live = core.round_trips(plan, px, eq)
+        now, fees = float(eq.iloc[-1]), sum(p["fee"] for p in closed + live)
+        for p in closed:   # RSI(2) 장부와 같은 기준: 판 종목은 수수료 후, 들고 있는 종목은 수수료 전
+            p["pnl"] -= p["fee"]
+        tidy = lambda p: {k: round(v, 2) if isinstance(v, float) else v for k, v in p.items()}
+        tracks.append({   # RSI(2)의 paper.json과 같은 이름을 쓴다. 두 화면이 같은 코드(docs/common.js)로 그린다
+            "key": key, "name": name, "equity": round(now, 2),
+            "total_pct": round((now / core.CAPITAL - 1) * 100, 2),
+            "drawdown": round(float((eq / eq.cummax().clip(lower=core.CAPITAL) - 1).min()) * 100, 2),
+            "realized": round(sum(p["pnl"] for p in closed), 2), "unrealized": round(sum(p["pnl"] for p in live), 2),
+            "fees": round(fees, 2),
+            "win_rate": round(sum(p["pnl"] > 0 for p in closed) / len(closed) * 100, 1) if closed else None,
             "curve": [{"date": d.date().isoformat(), "equity": round(v, 2)} for d, v in eq.items()],
-            "holdings": [{"ticker": t, "weight": round(w * 100, 1),
-                          "pct": round(float(since[t].iloc[-1] / since[t].iloc[0] - 1) * 100, 2)}
-                         for t, w in sorted(weights.items(), key=lambda x: -x[1])]})
+            "open": [{**tidy(p), "value": round(weights[p["ticker"]] * now, 2)} for p in live],
+            "closed": [tidy(p) for p in closed]})
 
     out = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
            "capital": core.CAPITAL, "commission_pct": core.FEE * 100, "tracks": tracks,

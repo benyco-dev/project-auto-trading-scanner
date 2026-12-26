@@ -243,8 +243,8 @@ GOOGLE_CLOUD_PROJECT=<your-project> ./.venv/bin/python -m challenge.run --dir ./
 
 공개 주소: <https://benyco-dev.github.io/project-auto-trading-scanner/>
 
-- `index.html`: 첫 화면. 도전 트랙(세 트랙 비교, AI가 고른 종목과 토론 요약)과 RSI(2) 요약
-- `rsi2.html`: RSI(2) 모의매매. 자본 규모별 자산 곡선, 청산한 트레이드, 보유 중 포지션
+- `index.html`: 첫 화면. 도전 트랙을 탭(AI 토론, QQQ 10개월선, SPY 보유)으로 골라 총자산, 자산 곡선, 자산배분, 보유 종목, 토론 요약, 매매일지를 본다. RSI(2) 성적도 한 줄로 나온다
+- `rsi2.html`: RSI(2) 모의매매. 같은 구성을 자본 규모별 탭으로 본다. 두 화면이 함께 쓰는 그리기 코드는 `common.js`에 있다
 
 작업이 장부로 JSON을 만들어 공개 버킷에 올리면 페이지가 읽어 그린다. 저장소에는 코드만 두고
 실행 산출물(장부·집계)은 커밋하지 않는다. 화면은 브라우저에서만 그린다 — 렌더러를 파이썬·JS

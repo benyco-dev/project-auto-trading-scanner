@@ -7,19 +7,21 @@
 <meta name="description" content="SPY 보유, QQQ 10개월선, AI 토론으로 고른 10종목과 RSI(2) 전략의 모의매매 기록. 실제 주문은 나가지 않습니다.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="style.css">
+<!-- style.css나 common.js를 바꾸면 두 화면의 ?v= 숫자를 올린다. GitHub Pages가 10분간 캐시해서 새 화면에 옛 파일이 섞인다 -->
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div class="wrap">
   <nav class="nav">
     <div class="pages"><a href="index.html" aria-current="page">도전 트랙</a><a href="rsi2.html">RSI(2) 모의매매</a></div>
+    <div class="tabs" id="tabs" aria-label="트랙"></div>
   </nav>
 
   <div class="head">
-    <h1>SPY를 이길 수 있을까</h1>
+    <h1>도전 트랙 현황</h1>
     <span class="pill"><span class="dot" id="dot"></span><span id="fresh">불러오는 중…</span></span>
-    <span class="pill">시작 <b>$10,000</b>씩</span>
     <span class="pill">수수료 <b>0.1%</b></span>
+    <span class="pill">목표 <b>SPY보다 높은 수익</b> · 낙폭 <b>-30%</b> 이내</span>
   </div>
 
   <div class="notice" id="notice">
@@ -27,9 +29,9 @@
     적용한 것입니다. 실제 인물의 의견이 아니며, 본인이나 소속 회사와 관계가 없습니다.
   </div>
 
-  <div id="body"></div>
+  <div id="top"></div>
   <div id="old"></div>
-  <div id="detail"></div>
+  <div id="body"></div>
 
   <footer>
     SPY 보유: 사서 그대로 둠 · QQQ 10개월선: 월말 종가가 10개월 평균보다 높으면 QQQ, 낮으면 단기국채(BIL) ·
@@ -40,62 +42,50 @@
   </footer>
 </div>
 
-<script src="common.js"></script>
+<script src="common.js?v=2"></script>
 <script>
+const box = (id) => document.getElementById(id);
+const dates = (rep) => rep.tracks.find((t) => t.key === "spy").curve.map((p) => p.date);   // 가장 먼저 시작하는 트랙
 const key = (k) => `<span class="key" style="background:var(--t-${esc(k)})"></span>`;
 
-const box = (id) => document.getElementById(id);
-const title = (name, note) => `<div class="sec-head"><h2>${name}</h2><span class="muted">${note}</span></div>`;
+// 첫 기록이 올라오기 전에 그릴 빈 장부. 첫 토론은 1월 4일 밤이고, 실패하면 8일(다섯째 거래일)까지 매일 다시 한다.
+// 2027-01-09가 지나면 쓰이지 않으니 지워도 된다
+const EMPTY = {
+  start: Date.now() < Date.parse("2027-01-05") ? "1월 4일 밤" : "이번 주 안", capital: 10000, ai: null, qqq: null, skill: [],
+  tracks: [["spy", "SPY 보유"], ["qqq", "QQQ 10개월선"], ["ai", "AI 토론"]].map(([key, name]) => ({
+    key, name, equity: 10000, total_pct: 0, drawdown: 0, realized: 0, unrealized: 0, fees: 0, win_rate: null,
+    curve: [], open: [], closed: [] })),
+};
 
-function kpis(rep) {
-  const spy = rep.tracks.find((t) => t.key === "spy");
-  return title("새 방법: 도전 트랙", `${esc(rep.tracks[0].curve[0].date)}부터`) + `<div class="kpis three">` + rep.tracks.map((t) => {
-    const gap = t.total_pct - spy.total_pct;
-    return `<div class="card kpi"><div class="label">${key(t.key)}${esc(t.name)}</div>
-      <div class="big">${usd(t.equity, 0)}</div>
-      <div class="sub">${signed(t.total_pct, "%")} · 최대 낙폭 ${fmt(t.drawdown, 1)}%${
-        t.key === "spy" ? " · 이겨야 할 기준" : ` · SPY보다 ${signed(gap, "%p")}`}</div></div>`;
-  }).join("") + `</div>`;
-}
-
-// 첫 기록이 올라오기 전 화면. 2027-01-06이 지나면 쓰이지 않으니 지워도 된다
-function before() {
-  box("body").innerHTML = title("새 방법: 도전 트랙", "2027년 1월 4일 밤에 출발합니다. 그 뒤로 거래일마다 성적이 올라옵니다") + `<div class="kpis three">` + [
-    ["spy", "SPY 보유", "사서 그대로 둡니다 · 이겨야 할 기준"],
-    ["qqq", "QQQ 10개월선", "10개월 평균보다 높으면 QQQ, 아니면 단기국채"],
-    ["ai", "AI 토론", "다섯 AI가 토론해 매달 10종목을 고릅니다"],
-  ].map(([k, name, rule]) => `<div class="card kpi"><div class="label">${key(k)}${name}</div>
-      <div class="big">$10,000</div><div class="sub">${rule}</div></div>`).join("") + `</div>`;
-}
-
-// 기존 방법은 요약만 보여준다. 자세한 화면은 rsi2.html
-function old(rep) {
-  return title("기존 방법: RSI(2) 모의매매", `${esc(rep.tracks[0].curve[0]?.date)}부터 · 갱신 ${ago(rep.generated_at).text} ·
-      <a href="rsi2.html">보유 종목과 매매일지 보기</a>`) + `<div class="kpis three">` + rep.tracks.map((t) => `<div class="card kpi"><div class="label">${usd(t.capital, 0)}로 시작</div>
-      <div class="big">${usd(t.equity, 0)}</div>
-      <div class="sub">${signed(t.total_pct, "%")} · 보유 ${t.open.length}종목 · 청산 ${t.closed.length}건</div></div>`).join("") + `</div>`;
+function kpis(t, rep) {
+  const spy = rep.tracks.find((x) => x.key === "spy"), invested = t.open.reduce((s, p) => s + worth(p), 0);
+  return `<div class="kpis">` +
+    kpi("총자산", usd(t.equity), `투자 ${usd(invested, 0)} · 현금 ${usd(Math.max(0, t.equity - invested), 0)} · 시작 ${usd(rep.capital, 0)}`, "big") +
+    kpi("수익률 (수수료 후)", signed(t.total_pct, "%"),
+      `${t === spy ? "이겨야 할 기준" : `SPY보다 ${signed(t.total_pct - spy.total_pct, "%p")}`} · 최대 낙폭 ${fmt(t.drawdown, 1)}%`) +
+    kpi("평가손익", signed(t.unrealized, "", true), `실현 ${signed(t.realized, "", true)} · 수수료 ${usd(t.fees)}`) +
+    compare(rep.tracks, t, (x) => esc(x.key.toUpperCase())) + `</div>`;
 }
 
 function curve(rep) {
-  const rows = rep.tracks[0].curve.map((p) => p.date).reverse().slice(0, 60).map((d) =>
-    `<tr><td class="dim">${esc(d)}</td>` + rep.tracks.map((t) =>
-      `<td class="num">${usd(t.curve.find((p) => p.date === d)?.equity, 0)}</td>`).join("") + "</tr>").join("");
-  return `<section class="card section"><div class="sec-head"><h2>도전 트랙 자산 곡선</h2>
-      <span class="muted">점선 = 시작 $10,000</span></div>
+  const days = dates(rep);
+  if (days.length < 2) return section("자산 곡선", "", `<p class="muted">${
+    days.length ? "첫날입니다. 다음 거래일부터 곡선이 그려집니다." : `${esc(rep.start)}에 출발합니다. 그다음 거래일부터 곡선이 그려집니다.`}</p>`);
+  return section("자산 곡선", `${esc(days[0])} ~ ${esc(days.at(-1))} · 점선 = 시작 ${usd(rep.capital, 0)}`, `
     <div class="legend">${rep.tracks.map((t) => `<span>${key(t.key)}${esc(t.name)}</span>`).join("")}</div>
     <div class="chart" id="chart" tabindex="0" role="img" aria-label="세 트랙의 자산 곡선. 좌우 화살표로 날짜를 옮길 수 있습니다."></div>
-    <details><summary>표로 보기 (최근 60거래일)</summary><div class="scroll"><table class="data">
-      <thead><tr><th>날짜</th>${rep.tracks.map((t) => `<th class="num">${esc(t.name)}</th>`).join("")}</tr></thead>
-      <tbody>${rows}</tbody></table></div></details></section>`;
+    <details><summary>표로 보기 (최근 60거래일)</summary>${table([["날짜", "dim", (d) => esc(d)],
+      ...rep.tracks.map((t) => [esc(t.name), "num", (d) => usd(t.curve.find((p) => p.date === d)?.equity, 0)])],
+      days.reverse().slice(0, 60))}</details>`);
 }
 
-function drawChart(rep) {
-  const el = document.getElementById("chart"), days = rep.tracks[0].curve.map((p) => p.date);
-  if (days.length < 2) { el.innerHTML = '<p class="muted">첫날입니다. 다음 거래일부터 곡선이 그려집니다.</p>'; return; }
+function drawChart(t, rep) {   // 고른 트랙(t)은 굵게 맨 위에, 나머지는 흐리게
+  const el = box("chart"), days = dates(rep);
+  if (!el) return;
   const W = el.clientWidth, H = 260, L = 58, R = 12, T = 10, B = 26;
-  const lines = rep.tracks.map((t) => {
-    const at = Object.fromEntries(t.curve.map((p) => [p.date, p.equity]));
-    return { key: t.key, name: t.name, v: days.map((d) => at[d]) };
+  const lines = [...rep.tracks.filter((x) => x !== t), t].map((x) => {
+    const at = Object.fromEntries(x.curve.map((p) => [p.date, p.equity]));
+    return { key: x.key, name: x.name, on: x === t, v: days.map((d) => at[d]) };
   });
   const all = lines.flatMap((l) => l.v).filter((v) => v != null).concat(rep.capital);
   const raw = (Math.max(...all) - Math.min(...all)) / 4 || 1, mag = 10 ** Math.floor(Math.log10(raw));
@@ -108,7 +98,7 @@ function drawChart(rep) {
     ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>
       <text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v, 0)}</text>`).join("")}
     <line x1="${L}" x2="${W - R}" y1="${y(rep.capital)}" y2="${y(rep.capital)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4"/>
-    ${lines.map((l) => `<path d="${path(l.v)}" fill="none" stroke="var(--t-${esc(l.key)})" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`).join("")}
+    ${lines.map((l) => `<path d="${path(l.v)}" fill="none" stroke="var(--t-${esc(l.key)})" stroke-width="${l.on ? 2.5 : 1.5}" opacity="${l.on ? 1 : .55}" stroke-linejoin="round" stroke-linecap="round"/>`).join("")}
     <text x="${L}" y="${H - 6}">${esc(days[0])}</text><text x="${W - R}" y="${H - 6}" text-anchor="end">${esc(days.at(-1))}</text>
     <g id="cross" visibility="hidden"><line y1="${T}" y2="${H - B}" stroke="var(--muted)"/>
       ${lines.map((l) => `<circle r="4.5" fill="var(--t-${esc(l.key)})" stroke="var(--card)" stroke-width="2"/>`).join("")}</g>
@@ -124,9 +114,9 @@ function drawChart(rep) {
       if (n != null) { c.setAttribute("cx", x(at)); c.setAttribute("cy", y(n)); }
     });
     tip.innerHTML = `<div class="muted">${esc(days[at])}</div>` +
-      lines.map((l) => `<div>${key(l.key)}<b>${usd(l.v[at], 0)}</b> <span class="muted">${esc(l.name)}</span></div>`).join("");
+      [lines.at(-1), ...lines.slice(0, -1)].map((l) => `<div>${key(l.key)}<b>${usd(l.v[at], 0)}</b> <span class="muted">${esc(l.name)}</span></div>`).join("");
     tip.hidden = false;
-    const w = tip.offsetWidth; tip.style.left = `${x(at) + 14 + w > W ? x(at) - w - 14 : x(at) + 14}px`;
+    const w = tip.offsetWidth; tip.style.left = `${Math.max(0, x(at) + 14 + w > W ? x(at) - w - 14 : x(at) + 14)}px`;
   };
   const hide = () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; };
   el.onpointermove = (e) => show(Math.round((e.clientX - el.getBoundingClientRect().left - L) / (W - L - R) * (days.length - 1)));
@@ -135,46 +125,73 @@ function drawChart(rep) {
   el.onkeydown = (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(at + d); } };
 }
 
-function picks(rep) {
-  const ai = rep.ai, held = Object.fromEntries((rep.tracks.find((t) => t.key === "ai")?.holdings ?? []).map((h) => [h.ticker, h]));
-  if (!ai) return `<section class="card section"><h2>AI 토론</h2><p class="muted">아직 첫 토론을 하지 않았습니다.</p></section>`;
-  const rows = ai.picks.map((p) => `<tr><td class="tk">${esc(p.ticker)}</td><td class="num">${fmt(p.score, 1)}</td>
-    <td class="num">${signed(held[p.ticker]?.pct, "%")}</td><td class="why">${esc(p.why)}</td></tr>`).join("");
-  const c = ai.clash;
-  return `<section class="card section">
-      <div class="sec-head"><h2>AI가 고른 10종목</h2><span class="muted">${esc(ai.month)} 토론 · ${fmt(ai.count, 0)}종목 중 평균 점수 상위 · ${esc(ai.model)}</span></div>
-      <p class="lead">${esc(ai.summary)}</p>
-      <div class="scroll"><table class="data"><thead><tr><th>종목</th><th class="num">평균 점수</th><th class="num">편입 후</th><th>높게 본 이유</th></tr></thead>
-        <tbody>${rows}</tbody></table></div></section>
-    <section class="card section">
-      <div class="sec-head"><h2>의견이 가장 갈린 종목: ${esc(c.ticker)}</h2></div>
-      <div class="sides">
-        <div class="side"><b>${esc(c.bull)} 방식 ${fmt(c.high, 0)}점</b><p>${esc(c.bull_why)}</p></div>
-        <div class="side"><b>${esc(c.bear)} 방식 ${fmt(c.low, 0)}점</b><p>${esc(c.bear_why)}</p></div></div>
-      <details><summary>다른 반박 보기 (${ai.rebuttals.length}개)</summary><ul>${ai.rebuttals.map((r) =>
-        `<li><b>${esc(r.from)} 방식 → ${esc(r.to)} 방식, ${esc(r.ticker)}</b><br><span class="muted">${esc(r.text)}</span></li>`).join("")}</ul></details></section>`;
+const NOTE = {   // 왜 이 종목을 들고 있는지
+  ai: ({ ai }) => ai ? `${esc(ai.month)} 토론 · ${fmt(ai.count, 0)}종목 중 평균 점수 상위 ${ai.picks.length}개 · 손익률은 평균 투입액 기준` : "다섯 AI가 토론해 매달 고르는 10종목",
+  qqq: ({ qqq: q }) => q ? `월말 종가 ${usd(q.close)}가 10개월 평균 ${usd(q.average)}보다 ${q.above ? "높아서 QQQ를" : "낮거나 같아서 단기국채를"} 들고 있습니다`
+    : "월말 종가가 10개월 평균보다 높으면 QQQ, 아니면 단기국채(BIL)",
+  spy: () => "사서 그대로 둡니다",
+};
+
+function holdings(t, rep) {
+  const picks = Object.fromEntries((rep.ai?.picks ?? []).map((p) => [p.ticker, p])), ai = t.key === "ai";
+  return section("보유 종목", NOTE[t.key](rep), table([
+    ["종목", "tk", (p) => esc(p.ticker)],
+    ...(ai ? [["평균 점수", "num", (p) => fmt(picks[p.ticker]?.score, 1)]] : []),
+    ["평가액", "num", (p) => usd(p.value)],
+    ["손익률", "num", (p) => signed(p.pct, "%")],
+    ["평가손익", "num", (p) => signed(p.pnl, "", true)],
+    ["비중", "num", (p) => fmt(p.value / t.equity * 100, 1) + "%"],
+    ["매수일", "num dim", (p) => esc(p.entry_date)],
+    ...(ai ? [["높게 본 이유", "why", (p) => esc(picks[p.ticker]?.why)]] : []),
+  ], [...t.open].sort((a, b) => picks[b.ticker]?.score - picks[a.ticker]?.score), rep.start ? `${esc(rep.start)}에 처음 삽니다.` : "보유 중인 종목이 없습니다."));
 }
 
-function checks(rep) {
-  const q = rep.qqq, s = rep.skill;
-  const skill = s.length
-    ? `<div class="scroll"><table class="data"><thead><tr><th>토론한 달</th><th class="num">일치도</th></tr></thead><tbody>${
-        s.map((r) => `<tr><td>${esc(r.month)}</td><td class="num">${r.value > 0 ? "+" : ""}${fmt(r.value)}</td></tr>`).join("")}</tbody></table></div>`
-    : '<p class="muted">두 번째 달부터 표시됩니다.</p>';
-  return `<div class="sides section">
-    <section class="card"><div class="sec-head"><h2>QQQ 규칙은 지금</h2></div>
-      <p class="lead">월말 종가 ${usd(q.close)}가 10개월 평균 ${usd(q.average)}보다 ${q.above ? "높아서 <b>QQQ</b>를" : "낮거나 같아서 <b>단기국채</b>를"} 들고 있습니다.</p></section>
-    <section class="card"><div class="sec-head"><h2>AI 점수는 맞았나</h2>
-      <span class="muted">+1이면 점수 순서대로 올랐고, 0이면 찍은 것과 같습니다</span></div>${skill}</section></div>`;
+function debate(ai) {
+  if (!ai) return section("토론 요약", "", '<p class="muted">첫 토론이 끝나면 요약과 의견이 가장 갈린 종목이 여기에 나옵니다.</p>');
+  const c = ai.clash;
+  return section("토론 요약", `${esc(ai.month)} 토론 · ${esc(ai.model)}`, `
+    <p class="lead">${esc(ai.summary)}</p>
+    <p class="lead"><b>의견이 가장 갈린 종목은 ${esc(c.ticker)}</b></p>
+    <div class="sides">
+      <div class="side"><b>${esc(c.bull)} 방식 ${fmt(c.high, 0)}점</b><p>${esc(c.bull_why)}</p></div>
+      <div class="side"><b>${esc(c.bear)} 방식 ${fmt(c.low, 0)}점</b><p>${esc(c.bear_why)}</p></div></div>
+    <details><summary>다른 반박 보기 (${ai.rebuttals.length}개)</summary><ul>${ai.rebuttals.map((r) =>
+      `<li><b>${esc(r.from)} 방식 → ${esc(r.to)} 방식, ${esc(r.ticker)}</b><br><span class="muted">${esc(r.text)}</span></li>`).join("")}</ul></details>`);
 }
+
+const skill = (rows) => rows.length ? section("AI 점수는 맞았나", "+1이면 점수 순서대로 올랐고, 0이면 찍은 것과 같습니다", table([
+  ["토론한 달", "", (r) => esc(r.month)],
+  ["일치도", "num", (r) => `${r.value > 0 ? "+" : ""}${fmt(r.value)}`]], rows)) : "";
+
+const SOLD = [
+  ["종목", "tk", (c) => esc(c.ticker)],
+  ["수익률", "num", (c) => signed(c.pct, "%")],
+  ["손익(수수료후)", "num", (c) => signed(c.pnl, "", true)],
+  ["기간", "num dim", (c) => `${esc(c.entry_date)} → ${esc(c.exit_date)}`],
+];
+const NEVER = {
+  ai: "아직 판 종목이 없습니다. 매달 토론에서 상위 10개에 들지 못한 종목을 팝니다.",
+  qqq: "아직 판 종목이 없습니다. 월말 종가가 10개월 평균을 넘거나 내려가면 갈아탑니다.",
+  spy: "사서 그대로 두는 방법이라 파는 종목이 없습니다.",
+};
+
+// 기존 방법은 한 줄로 보여준다. 자세한 화면은 rsi2.html
+const old = (rep) => `<section class="card section strip"><h2>기존 방법 RSI(2)</h2>
+  <span class="muted">${esc(rep.tracks[0].curve[0]?.date)}부터</span>${rep.tracks.map((t) =>
+    `<span><span class="muted">${usd(t.capital, 0)} →</span> <b>${usd(t.equity, 0)}</b> ${signed(t.total_pct, "%")}</span>`).join("")}
+  <a href="rsi2.html">보유 종목과 매매일지 보기</a></section>`;
 
 const DATA = "https://storage.googleapis.com/paper-trading-dashboard/";
 load(DATA + "challenge.json", (rep) => {
-  box("body").innerHTML = kpis(rep);
-  box("detail").innerHTML = curve(rep) + picks(rep) + checks(rep);
-  drawChart(rep);
-  addEventListener("resize", () => drawChart(rep));
-}, Date.now() < Date.parse("2027-01-06") ? before : null);   // 출발한 뒤의 404는 진짜 오류다
+  rep.tracks.reverse();   // AI 토론을 첫 탭에, 기준인 SPY를 마지막에
+  tabs(rep.tracks, (t) => esc(t.name), (t) => {
+    box("top").innerHTML = kpis(t, rep);
+    box("body").innerHTML = curve(rep) + allocation(t) + holdings(t, rep) + (t.key === "ai" ? debate(rep.ai) : "") +
+      journal(t, SOLD, NEVER[t.key]) + (t.key === "ai" ? skill(rep.skill) : "");
+    drawChart(t, rep);
+    onresize = () => drawChart(t, rep);
+  });
+}, Date.now() < Date.parse("2027-01-09") ? EMPTY : null);   // 출발한 뒤의 404는 진짜 오류다
 
 fetch(DATA + "paper.json", { cache: "no-store" })
   .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })

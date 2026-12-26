@@ -204,6 +204,21 @@ def test_simulate_fees_drift_and_missing_day():
         pass
 
 
+def test_round_trips_add_up_to_equity():
+    idx = pd.to_datetime(["2027-01-04", "2027-02-01", "2027-02-02"])
+    px = pd.DataFrame({"A": [10.0, 20.0, 20.0], "B": [10.0, 10.0, 11.0]}, index=idx)
+    plan = [("2027-01-04", {"A": .5, "B": .5}), ("2027-02-01", {"B": 1.0})]
+    eq, _ = core.simulate(plan, px, 1000, .001)
+    closed, held = core.round_trips(plan, px, eq, 1000, .001)
+    a, b = closed[0], held[0]
+    assert (a["ticker"], a["entry_date"], a["exit_date"]) == ("A", "2027-01-04", "2027-02-01") and len(closed) == 1
+    assert round(a["pct"], 6) == 100 and round(a["pnl"], 6) == 499.5          # 수수료를 뺀 999의 절반이 두 배
+    put = (499.5 * 28 + eq.iloc[1] * 1) / 29                                  # B에 넣은 돈: 28일은 절반, 하루는 전부
+    assert b["entry_date"] == "2027-01-04" and round(b["pct"], 6) == round(b["pnl"] / put * 100, 6)   # 산 날은 그대로다
+    assert round(a["fee"], 6) == round(b["fee"], 6) == .5 + .999               # A는 사고 다 팔고, B는 사고 더 샀다
+    assert round(1000 + a["pnl"] + b["pnl"] - a["fee"] - b["fee"], 6) == round(eq.iloc[-1], 6)
+
+
 def test_scores_are_checked_and_ranked():
     names = [f"T{i:02d}" for i in range(20)]
     good = {"scores": [{"t": t, "s": i * 5} for i, t in enumerate(names)] + [{"t": "FAKE", "s": 99}]}
@@ -280,7 +295,8 @@ def test_challenge_months():
             assert [t["curve"][0]["date"] for t in out["tracks"]] == ["2027-01-05"] * 3
             assert all(t["equity"] == 9990.0 for t in out["tracks"])
             assert out["ai"]["picks"][0]["ticker"] == "T19" and len(out["ai"]["picks"]) == 10
-            assert out["tracks"][1]["holdings"][0]["ticker"] == "BIL"        # 평균과 같으면 '위'가 아니다
+            assert out["tracks"][1]["open"][0]["ticker"] == "BIL"            # 평균과 같으면 '위'가 아니다
+            assert all((t["fees"], t["drawdown"], t["closed"]) == (10.0, -0.1, []) for t in out["tracks"])
             # 이미 담은 달과 휴장일에는 AI를 부르지 않는다
             assert go("2027-01-06")[0] == 0 and asked == []
             assert go("2027-01-18")[0] == 0 and asked == []
@@ -288,8 +304,11 @@ def test_challenge_months():
             # 2월: AI가 전부 실패해도 규칙은 제때 QQQ로 바뀌고 성적도 갱신된다. AI는 지난달 종목 그대로
             code, out = go("2027-02-01", *core.PERSONAS)
             spy, qqq, ai = out["tracks"]
-            assert code == 1 and qqq["holdings"][0]["ticker"] == "QQQ" and out["ai"]["month"] == "2027-01"
-            assert len(ai["holdings"]) == 10 and ai["equity"] == round(9990 * 1.1, 2), ai["equity"]
+            assert code == 1 and qqq["open"][0]["ticker"] == "QQQ" and out["ai"]["month"] == "2027-01"
+            assert [(p["ticker"], p["exit_date"]) for p in qqq["closed"]] == [("BIL", "2027-02-01")]
+            assert (qqq["realized"], qqq["win_rate"]) == (-19.99, 0.0)       # 제자리에 팔면 왕복 수수료만큼 진 것이다
+            assert len(ai["open"]) == 10 and ai["equity"] == round(9990 * 1.1, 2), ai["equity"]
+            assert ai["unrealized"] == 999.0 and round(sum(p["value"] for p in ai["open"]), 2) == ai["equity"]
             # 다음 날 성공하면 AI만 새로 담고, 지난달 점수가 맞았는지 남긴다
             code, out = go("2027-02-02")
             assert code == 0 and out["ai"]["month"] == "2027-02" and out["skill"][0]["month"] == "2027-01"

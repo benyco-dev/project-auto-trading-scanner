@@ -46,6 +46,7 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:Pretendard
 
 /* 섹션 */
 .section { margin-bottom:14px; }
+.section > .muted:last-child { margin:0; }
 .sec-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px; margin-bottom:14px; }
 .sec-head h2 { font-size:1rem; margin:0; }
 .sec-head .muted { font-size:0.85rem; }
@@ -53,7 +54,7 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:Pretendard
 .bar { height:8px; background:var(--card2); border-radius:4px; overflow:hidden; display:flex; }
 .bar span { display:block; height:100%; }
 .alloc { width:100%; border-collapse:collapse; font-size:0.9rem; }
-.alloc th { color:var(--muted); font-weight:500; font-size:0.8rem; text-align:left; padding:0 8px 8px; }
+.alloc th { color:var(--muted); font-weight:500; font-size:0.8rem; text-align:left; padding:0 8px 8px; white-space:nowrap; }
 .alloc td { padding:7px 8px; }
 .alloc td.name { white-space:nowrap; width:120px; }
 .alloc td.barcell { width:55%; }
@@ -68,7 +69,8 @@ table.data { width:100%; border-collapse:collapse; font-size:0.9rem; }
 .data th { color:var(--muted); font-weight:500; font-size:0.8rem; padding:8px 10px; text-align:left;
            border-bottom:1px solid var(--line); white-space:nowrap; }
 .data td { padding:11px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-.data tr:last-child td { border-bottom:none; }
+.data tr:last-child td, .data tr:has(+ [hidden]) td { border-bottom:none; }
+.data td[colspan], .data td.why { white-space:normal; }
 .data td.tk { font-weight:600; }
 .data td.dim { color:var(--muted); }
 .tag { font-size:0.75rem; padding:2px 8px; border-radius:6px; background:var(--card2); border:1px solid var(--line); }
@@ -80,8 +82,9 @@ table.data { width:100%; border-collapse:collapse; font-size:0.9rem; }
 footer { color:var(--muted); font-size:0.8rem; margin-top:28px; }
 a { color:var(--accent); }
 
-@media (max-width: 960px) { .kpis { grid-template-columns:1fr 1fr; } }
+@media (max-width: 960px) { .kpis { grid-template-columns:1fr 1fr; } .data td.why { white-space:nowrap; } }
 @media (max-width: 560px) {
+  .nav { flex-wrap:wrap; gap:6px 20px; }
   .kpis { grid-template-columns:1fr; }
   .kpi .big { font-size:1.7rem; }
   .alloc td.barcell { width:35%; }
@@ -97,8 +100,9 @@ a { color:var(--accent); }
 
 /* 도전 트랙. 세 트랙 색은 어두운 카드 위에서 색약 구분 검사를 통과한 조합 */
 :root { --t-spy:#3987e5; --t-qqq:#d95926; --t-ai:#199e70; }
-.three { grid-template-columns:repeat(3,1fr); }
-#old { margin:26px 0; }
+.strip { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 26px; padding:14px 20px; font-variant-numeric:tabular-nums; }
+.strip h2 { font-size:1rem; margin:0 -14px 0 0; }
+.strip a { margin-left:auto; font-size:0.85rem; }
 .key { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:8px; vertical-align:middle; }
 .legend { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:0.85rem; color:var(--muted); margin-bottom:8px; }
 .chart { position:relative; outline:none; }
@@ -109,10 +113,10 @@ a { color:var(--accent); }
        border-radius:8px; padding:8px 12px; font-size:0.85rem; white-space:nowrap; }
 .tip b { font-variant-numeric:tabular-nums; }
 .lead { margin:0 0 14px; }
-.data td.why { white-space:normal; min-width:240px; color:var(--muted); }
+.data td.why { min-width:240px; color:var(--muted); }
 .sides { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .side { background:var(--card2); border-radius:10px; padding:14px 16px; }
 .side p { margin:6px 0 0; }
 details { margin-top:12px; } summary { cursor:pointer; color:var(--muted); font-size:0.9rem; }
 details li { margin:6px 0; }
-@media (max-width: 760px) { .three, .sides { grid-template-columns:1fr; } .data td.why { min-width:0; } }
+@media (max-width: 760px) { .sides { grid-template-columns:1fr; } .strip a { margin-left:0; } }
