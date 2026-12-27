@@ -1,4 +1,4 @@
-// 두 화면(index.html, rsi2.html)이 함께 쓰는 것
+// index.html이 쓰는 숫자 표기와 그리기 조각
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (v, d = 2) => v == null || isNaN(v) ? "—" :
@@ -17,44 +17,6 @@ function ago(stamp) {
   return { text, stale: h > 80 };   // 평일 매일 갱신이라 주말(금→월 ~72시간)을 넘겨야 노란 점
 }
 
-// 데이터는 매일 작업이 올리는 공개 GCS 객체에서 읽는다. 저장소에는 코드만 두고
-// 실행 산출물(장부·집계)은 커밋하지 않기 위해서다.
-// 로컬에서는 rsi2.html?data=paper.json 으로 붙여 미리보기할 수 있다. 같은 출처만 허용한다 — 외부 주소를
-// 받으면 남이 만든 링크로 임의 JSON을 이 페이지에 그릴 수 있다. 글자를 검사하면 "/\다른주소"처럼
-// 새는 길이 남으므로, 브라우저가 해석한 결과의 출처를 비교한다.
-function dataSrc(url) {
-  const q = new URLSearchParams(location.search).get("data");
-  if (!q) return url;
-  try {
-    const u = new URL(q, location.href);
-    return u.origin === location.origin && u.protocol === location.protocol ? u.href : url;
-  } catch { return url; }   // 주소로 읽을 수 없는 값
-}
-
-function load(url, draw, empty) {   // empty: 첫 기록이 아직 없을 때(404) 대신 그릴 빈 장부
-  fetch(dataSrc(url), { cache: "no-store" })
-    .then((r) => {
-      if (r.status === 404 && empty) return empty;
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return r.json();
-    })
-    .then((data) => {
-      const a = ago(data.generated_at);
-      document.getElementById("fresh").innerHTML = data.start ? `<b>${esc(data.start)}</b> 출발` : `갱신 <b>${a.text}</b>`;
-      document.getElementById("dot").classList.toggle("stale", a.stale);
-      draw(data);
-    })
-    .catch((e) => {
-      document.getElementById("fresh").textContent = "불러오기 실패";
-      document.getElementById("dot").classList.add("stale");
-      const n = document.getElementById("notice");
-      n.classList.add("err");
-      n.innerHTML = `⚠ 데이터를 불러오지 못했습니다 (${esc(e.message)}). 매일 올라가는 ` +
-        `<a href="${url}">${esc(url.split("/").pop())}</a>을 읽습니다.`;
-    });
-}
-
-// ── 두 화면이 같은 모양으로 그리는 조각 ──
 // 트랙은 { equity, total_pct, realized, win_rate, curve, open, closed } 모양이다 (dashboard/report.py, challenge/run.py)
 
 const COLORS = ["--c1", "--c2", "--c3", "--c4", "--c5"].map((c) => `var(${c})`);
@@ -72,9 +34,9 @@ const table = (cols, rows, none, cap = Infinity) => `<div class="scroll"><table 
   <tbody>${rows.map((r, i) => `<tr${i < cap ? "" : " hidden"}>${cols.map(([, c, cell]) => `<td class="${c}">${cell(r)}</td>`).join("")}</tr>`).join("")
     || `<tr><td colspan="${cols.length}" class="muted">${none}</td></tr>`}</tbody></table></div>`;
 
-function compare(tracks, t, name) {
+function compare(label, tracks, t, name) {
   const best = Math.max(...tracks.map((x) => Math.abs(x.total_pct)), 0.01);
-  return `<div class="card kpi"><div class="label">트랙별 수익률</div><div class="cmp">${tracks.map((x) => `
+  return `<div class="card kpi"><div class="label">${label}</div><div class="cmp">${tracks.map((x) => `
     <div class="cmp-row ${x === t ? "cur" : ""}">
       <span>${name(x)}</span>
       <div class="bar"><span style="width:${(Math.abs(x.total_pct) / best * 100).toFixed(1)}%;
@@ -109,17 +71,4 @@ function more(button) {
   const rows = [...button.parentElement.querySelectorAll("tr[hidden]")], left = rows.length - 30;
   rows.slice(0, 30).forEach((r) => { r.hidden = false; });
   if (left > 0) button.textContent = `더 보기 (${left}건 남음)`; else button.remove();
-}
-
-// 탭으로 고른 트랙을 그린다. 고른 탭은 주소의 # 뒤에 남는다
-function tabs(tracks, name, draw) {
-  const nav = document.getElementById("tabs"), id = (t) => String(t.key ?? t.capital);
-  nav.innerHTML = tracks.map((x) => `<a href="#${esc(id(x))}">${name(x)}</a>`).join("");
-  const render = () => {
-    const at = Math.max(0, tracks.findIndex((x) => id(x) === location.hash.slice(1)));
-    [...nav.children].forEach((a, i) => i === at ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
-    draw(tracks[at]);
-  };
-  addEventListener("hashchange", render);
-  render();
 }

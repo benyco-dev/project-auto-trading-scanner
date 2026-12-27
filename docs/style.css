@@ -5,17 +5,17 @@
 }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font-family:"Pretendard Variable",Pretendard,system-ui,sans-serif;
-       line-height:1.5; font-size:15px; }
+       line-height:1.5; font-size:15px; word-break:keep-all; }
 .wrap { max-width:1280px; margin:0 auto; padding:0 16px 64px; }
 .muted { color:var(--muted); }
 .num { text-align:right; font-variant-numeric:tabular-nums; }
 .up { color:var(--up); } .down { color:var(--down); }
 
 /* 상단 내비 */
-.nav { display:flex; align-items:center; gap:20px; padding:14px 0; border-bottom:1px solid var(--line);
-       overflow-x:auto; white-space:nowrap; }
-.brand { font-weight:700; }
-.tabs { display:flex; gap:4px; }
+.nav { padding:14px 0; border-bottom:1px solid var(--line); }
+.tabs { display:flex; flex-wrap:wrap; align-items:center; gap:4px; white-space:nowrap; }
+.tabs[hidden] { display:none; }
+.tabs .muted { font-size:0.85rem; margin:0 4px 0 6px; }
 .tabs a { padding:6px 12px; border-radius:8px; color:var(--muted); text-decoration:none; font-weight:500; }
 .tabs a:hover { color:var(--text); }
 .tabs a[aria-current="page"] { background:var(--card2); color:var(--text); }
@@ -35,6 +35,7 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:"Pretendar
 
 /* KPI 카드 */
 .kpis { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.2fr; gap:14px; margin-bottom:14px; }
+.four { grid-template-columns:repeat(4,1fr); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
 .kpi .label { font-size:0.85rem; color:var(--muted); margin-bottom:6px; }
 .kpi .big { font-size:2rem; font-weight:700; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
@@ -60,9 +61,6 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:"Pretendar
 .alloc td.barcell { width:55%; }
 .sw { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:8px; }
 
-.spark { width:100%; height:140px; display:block; }
-.baseline { stroke:var(--muted); stroke-dasharray:3 4; stroke-width:1; }
-
 /* 표 */
 .scroll { overflow-x:auto; }
 table.data { width:100%; border-collapse:collapse; font-size:0.9rem; }
@@ -84,27 +82,22 @@ a { color:var(--accent); }
 
 @media (max-width: 960px) { .kpis { grid-template-columns:1fr 1fr; } .data td.why { white-space:nowrap; } }
 @media (max-width: 560px) {
-  .nav, .tabs { flex-wrap:wrap; }
-  .nav { gap:6px 20px; }
+  .nav { gap:0; justify-content:space-between; }   /* 탭 다섯 개가 한 줄에 들어가게 */
+  .nav a { padding:7px 5px; font-size:clamp(0.75rem, 3.6vw, 0.9rem); }
   .kpis { grid-template-columns:1fr; }
   .kpi .big { font-size:1.7rem; }
+  .four { grid-template-columns:1fr 1fr; gap:10px; }   /* 네 트랙이 한눈에 들어오게 2×2 */
+  .four .card { padding:14px; }
+  .four .big { font-size:1.5rem; }
+  .four .mid { font-size:1.1rem; }
   .alloc td.barcell { width:35%; }
 }
 
 /* 숫자 열은 제목도 오른쪽에 맞춘다 (.data th의 왼쪽 정렬이 .num을 이기지 않게) */
 .data th.num, .alloc th.num { text-align:right; }
 
-/* 화면 사이 이동 */
-.pages { display:flex; gap:4px; }
-.pages a { padding:6px 12px; border-radius:8px; color:var(--muted); text-decoration:none; font-weight:600; }
-.pages a[aria-current="page"] { color:var(--text); background:var(--card2); }
-
-/* 도전 트랙. 세 트랙 색은 어두운 카드 위에서 색약 구분 검사를 통과한 조합 */
-:root { --t-spy:#3987e5; --t-qqq:#d95926; --t-ai:#199e70; }
-.three { grid-template-columns:repeat(3,1fr); }
-.strip { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 26px; padding:14px 20px; font-variant-numeric:tabular-nums; }
-.strip h2 { font-size:1rem; margin:0 -14px 0 0; }
-.strip a { margin-left:auto; font-size:0.85rem; }
+/* 트랙. 네 색은 어두운 카드 위에서 모든 짝이 색약 구분 검사를 통과한 조합 */
+:root { --t-spy:#3987e5; --t-qqq:#d95926; --t-ai:#199e70; --t-rsi2:#c155b5; }
 .key { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:8px; vertical-align:middle; }
 .legend { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:0.85rem; color:var(--muted); margin-bottom:8px; }
 .chart { position:relative; outline:none; }
@@ -121,4 +114,4 @@ a { color:var(--accent); }
 .side p { margin:6px 0 0; }
 details { margin-top:12px; } summary { cursor:pointer; color:var(--muted); font-size:0.9rem; }
 details li { margin:6px 0; }
-@media (max-width: 760px) { .three, .sides { grid-template-columns:1fr; } .strip a { margin-left:0; } }
+@media (max-width: 760px) { .sides { grid-template-columns:1fr; } }

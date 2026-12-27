@@ -243,8 +243,9 @@ GOOGLE_CLOUD_PROJECT=<your-project> ./.venv/bin/python -m challenge.run --dir ./
 
 공개 주소: <https://benyco-dev.github.io/project-auto-trading-scanner/>
 
-- `index.html`: 첫 화면. 도전 트랙 셋을 한 화면에서 비교하는 '전체 보기'가 기본이고, 탭으로 트랙(AI 토론, QQQ 10개월선, SPY 보유)을 고르면 총자산, 자산 곡선, 자산배분, 보유 종목, 토론 요약, 매매일지가 나온다. RSI(2) 성적도 한 줄로 나온다
-- `rsi2.html`: RSI(2) 모의매매. 같은 구성을 자본 규모별 탭으로 본다. 두 화면이 함께 쓰는 그리기 코드는 `common.js`에 있다
+- 화면 하나에 탭이 다섯 개다. 기본인 '전체 보기'는 네 트랙(AI 토론, QQQ 10개월선, SPY 보유, RSI(2))을 한곳에서 비교하고, 나머지 탭은 트랙 하나의 총자산, 곡선, 자산배분, 보유 종목, 매매일지를 보여준다. RSI(2) 탭에서는 자본 규모를 고른다
+- RSI(2)는 9월에 먼저 출발했다. 다른 트랙과 견줄 때는 그 트랙들이 출발한 날부터만 다시 세고(그날 자산이 0%), RSI(2) 탭에서는 처음부터의 기록을 보여준다. 전체 보기의 RSI(2)는 $10,000에 가장 가까운 $8,000 장부다
+- `index.html`이 화면이고 `common.js`는 숫자 표기와 카드, 표를 그리는 조각이다. `rsi2.html`은 옛 주소로 온 사람을 RSI(2) 탭으로 보낸다
 
 작업이 장부로 JSON을 만들어 공개 버킷에 올리면 페이지가 읽어 그린다. 저장소에는 코드만 두고
 실행 산출물(장부·집계)은 커밋하지 않는다. 화면은 브라우저에서만 그린다 — 렌더러를 파이썬·JS
@@ -252,8 +253,8 @@ GOOGLE_CLOUD_PROJECT=<your-project> ./.venv/bin/python -m challenge.run --dir ./
 `build_report`)은 I/O가 없는 순수 함수라 가짜 장부로 테스트한다.
 
 ```bash
-# 로컬 미리보기: docs/paper.json 이나 docs/challenge.json 을 두고
-python3 -m http.server -d docs 8000   # localhost:8000/?data=challenge.json, /rsi2.html?data=paper.json
+# 로컬 미리보기: docs/에 paper.json과 challenge.json을 둔다. 공개 주소가 아니면 버킷 대신 그 파일을 읽는다
+python3 -m http.server -d docs 8000
 ```
 
 ## 실제 주문 실행 (토스증권 API)
