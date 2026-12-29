@@ -19,7 +19,6 @@
     <span class="pill"><span class="dot" id="dot"></span><span id="fresh">불러오는 중…</span></span>
     <span class="pill">수수료 <b>0.1%</b></span>
     <span class="pill">목표 <b>SPY보다 높은 수익</b> · 낙폭 <b>-30%</b> 이내</span>
-    <nav class="tabs" id="caps" aria-label="가정 자본" hidden></nav>
   </div>
 
   <div class="notice err" id="error" hidden></div>
@@ -55,15 +54,18 @@ const RULE = {
   rsi2: "오르던 종목이 급락하면 사서 반등할 때 팝니다",
 };
 
-// 첫 기록이 올라오기 전에 그릴 빈 장부. 첫 토론은 1월 4일 밤 11시 50분이고(5일 새벽 1시부터는 실패로 본다),
-// 실패하면 8일(다섯째 거래일)까지 매일 다시 한다.
+// 첫 기록이 올라오기 전에 그릴 빈 장부. 네 트랙 모두 2027-01-04에 $10,000로 함께 출발한다.
 // 2027-01-09가 지나면 쓰이지 않으니 지워도 된다
-const EMPTY = {
-  start: Date.now() < Date.parse("2027-01-04T16:00Z") ? "1월\u00a04일\u00a0밤" : "이번\u00a0주\u00a0안", capital: 10000, ai: null, qqq: null, skill: [],
-  tracks: [["spy", "SPY 보유"], ["qqq", "QQQ 10개월선"], ["ai", "AI 토론"]].map(([key, name]) => ({
-    key, name, equity: 10000, total_pct: 0, drawdown: 0, realized: 0, unrealized: 0, fees: 0, win_rate: null,
-    curve: [], open: [], closed: [] })),
-};
+const START_DAY = "2027-01-04";
+const START_AT = Date.now() < Date.parse("2027-01-04T16:00Z") ? "1월\u00a04일\u00a0밤" : "이번\u00a0주\u00a0안";
+const makeEmpty = (pairs) => ({
+  start: START_AT, capital: 10000, ai: null, qqq: null, skill: [],
+  tracks: pairs.map(([key, name]) => ({
+    key, name, capital: 10000, equity: 10000, total_pct: 0, gross_pct: 0, drawdown: 0,
+    realized: 0, unrealized: 0, fees: 0, win_rate: null, curve: [], open: [], closed: [] })),
+});
+const EMPTY = makeEmpty([["spy", "SPY 보유"], ["qqq", "QQQ 10개월선"], ["ai", "AI 토론"]]);
+const EMPTY_RSI2 = makeEmpty([["rsi2", "RSI(2)"]]);
 
 // ── 트랙 준비 ── 두 파일의 트랙에 { id(주소의 #), rep(원본 파일), peers(같이 견줄 트랙) }을 붙여 같은 모양으로 만든다
 
@@ -78,21 +80,20 @@ function challenge(rep) {
   });
 }
 
-function rsi2(rep) {   // 자본별로 셋이다. 다른 트랙의 $10,000에 가장 가까운 자본을 대표(#rsi2)로 쓴다
-  const main = [...rep.tracks].sort((a, b) => Math.abs(a.capital - 10000) - Math.abs(b.capital - 10000))[0];
+function rsi2(rep) {   // 네 트랙과 똑같이 $10,000 단일 자본으로 2027-01-04부터 시작한다
+  const ready = rep.start || rep.tracks.some((t) => t.capital === 10000 && (!t.curve.length || t.curve[0].date >= START_DAY));
+  if (!ready) {
+    rep.tracks = EMPTY_RSI2.tracks.map((t) => ({ ...t }));
+    rep.start = EMPTY_RSI2.start;
+    rep.generated_at = null;
+  } else {
+    rep.tracks = rep.tracks.filter((t) => t.capital === 10000);
+  }
   rep.tracks.forEach((t) => {
     t.open.sort((a, b) => b.entry_date.localeCompare(a.entry_date));
     t.closed.forEach((c) => { c.pct = c.pnl / (c.qty * c.entry) * 100; });   // 파일의 pct는 수수료 전이라 다른 트랙처럼 후로 맞춘다
-    Object.assign(t, { key: "rsi2", name: "RSI(2)", id: t === main ? "rsi2" : `rsi2-${t.capital}`, rep, peers: rep.tracks,
-      drawdown: drawdown(t.curve, t.capital) });
+    Object.assign(t, { key: "rsi2", name: "RSI(2)", id: "rsi2", rep, drawdown: drawdown(t.curve, t.capital) });
   });
-}
-
-// RSI(2)는 먼저 출발했다. 다른 트랙과 견줄 때는 그 트랙들이 출발한 날(day) 종가의 자산을 시작 자본으로 본다
-function since(t, day) {
-  const curve = t.curve.filter((p) => p.date >= day), capital = curve[0].equity;
-  return { ...t, whole: t, curve, capital, total_pct: (t.equity / capital - 1) * 100, drawdown: drawdown(curve, capital),
-    closed: t.closed.filter((c) => c.exit_date > day) };   // 출발일에 판 것은 시작 자본에 이미 들어 있다
 }
 
 // 첫 탭(전체 보기): 보유 종목과 판 종목을 합친 가짜 트랙. of는 그 종목이 속한 트랙
@@ -128,10 +129,10 @@ function kpis(t) {
     kpi("수익률 (수수료 후)", signed(t.total_pct, "%"), rsi ? `수수료 전 ${signed(t.gross_pct, "%")} · ${deepest(t)}` : versus(t)) +
     kpi("평가손익", signed(t.unrealized, "", true), (cost ? `${signed(t.unrealized / cost * 100, "%")} · 매입 ${usd(cost, 0)} · ` : "") +
       `실현 ${signed(t.realized, "", true)} · 총 수수료 ${usd(t.fees)}`) +
-    compare(rsi ? "자본별 수익률" : "트랙별 수익률", t.peers, t, (x) => rsi ? `$${fmt(x.capital / 1000, 0)}k` : SHORT[x.key]) + `</div>`;
+    compare("트랙별 수익률", t.peers, t, (x) => SHORT[x.key]) + `</div>`;
 }
 
-const lines = (t) => t.key === "rsi2" ? [t] : t.peers;   // RSI(2)의 자본별 곡선은 서로 겹쳐서 고른 것만 그린다
+const lines = (t) => t.peers;
 const dates = (t) => [...new Set(lines(t).flatMap((x) => x.curve.map((p) => p.date)))].sort();
 
 function curve(t) {
@@ -284,28 +285,24 @@ const read = (file, what, prepare, empty) => fetch(DATA + file, { cache: "no-sto
 
 Promise.all([
   read("challenge.json", "AI 토론, QQQ, SPY", challenge, Date.now() < Date.parse("2027-01-09") ? EMPTY : null),   // 출발한 뒤의 404는 진짜 오류다
-  read("paper.json", "RSI(2)", rsi2),
+  read("paper.json", "RSI(2)", rsi2, Date.now() < Date.parse("2027-01-09") ? EMPTY_RSI2 : null),
 ]).then(([three, paper]) => {
-  const day = three.find((t) => t.key === "spy")?.curve[0]?.date, main = paper.find((t) => t.id === "rsi2");   // SPY가 가장 먼저 출발한다
-  const joined = day && main?.curve.some((p) => p.date >= day);   // 출발일 뒤 기록이 아직 없으면 RSI(2)는 처음부터의 성적으로 둔다
-  const four = [...three, ...(main ? [joined ? since(main, day) : main] : [])], peers = joined ? four : three;
-  peers.forEach((t) => { t.peers = peers; });
-  const all = together(four), views = [all, ...three, ...paper];
+  const four = [...three, ...paper];
+  four.forEach((t) => { t.peers = four; });
+  const all = together(four), views = [all, ...four];
   if (!four.length) return;
 
   const link = (t, name) => `<a href="#${esc(t.id)}">${name}</a>`;
   box("tabs").innerHTML = [all, ...four].map((t) => link(t, esc(t.name))).join("");
-  box("caps").innerHTML = `<span class="muted">가정 자본</span>${paper.map((t) => link(t, usd(t.capital, 0))).join("")}`;
   const mark = (nav, now) => box(nav).querySelectorAll("a").forEach((a) =>
     a.hash === `#${now}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 
   const render = () => {   // 고른 탭은 주소의 # 뒤에 남는다
     const t = views.find((v) => v.id === location.hash.slice(1)) ?? all, ai = t.key === "ai", rsi = t.key === "rsi2", a = ago(t.rep.generated_at);
-    mark("tabs", t.key); mark("caps", t.id);
-    box("caps").hidden = !rsi;
+    mark("tabs", t.key);
     box("fresh").innerHTML = t.rep.start ? `<b>${esc(t.rep.start)}</b> 출발` : `갱신 <b>${a.text}</b>`;
     box("dot").classList.toggle("stale", a.stale);
-    const aside = rsi ? reasons(t) : t === all && joined ? `<span class="muted">${esc(day)}까지의 RSI(2) 거래는 RSI(2) 탭에 있습니다</span>` : "";
+    const aside = rsi ? reasons(t) : "";
     try {
       box("body").innerHTML = (t === all ? cards(four) : kpis(t)) + curve(t) + (t === all ? "" : allocation(t, rsi)) + holdings(t) +
         (ai ? debate(t.rep.ai) : "") + journal(t, sold(t), NEVER[t.key], aside) + (ai ? skill(t.rep.skill) : "");

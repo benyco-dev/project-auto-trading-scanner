@@ -176,6 +176,17 @@ def test_report_splits_closed_and_open_with_fees():
     assert t["open"][0]["to_stop"] == round((60 / 45 - 1) * 100, 2)
 
 
+def test_report_handles_empty_ledger_on_start_day():
+    # 1월 4일 첫날 매수가 0건이어도 $10,000 현금 곡선을 정상 생성해야 한다.
+    idx = pd.to_datetime(["2027-01-04", "2027-01-05"])
+    px = pd.DataFrame({"SPY": [600.0, 605.0]}, index=idx)
+    empty = pd.DataFrame(columns=["ticker", "date", "strategy", "side", "quantity", "price", "stop_price", "filled_at", "result"])
+    rep = build_report({10000: empty}, px, {"SPY": 605.0}, "2027-01-05 15:00 UTC")
+    t = rep["tracks"][0]
+    assert t["capital"] == 10000 and t["equity"] == 10000.0 and t["fees"] == 0.0
+    assert t["curve"] == [{"date": "2027-01-04", "equity": 10000.0}, {"date": "2027-01-05", "equity": 10000.0}]
+
+
 # ── 도전 트랙 ────────────────────────────────────────────────────────
 
 

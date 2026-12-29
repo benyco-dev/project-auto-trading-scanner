@@ -65,13 +65,14 @@ def _round_trips(orders: pd.DataFrame) -> tuple[list[dict], list[dict]]:
 
 def _equity_curve(orders: pd.DataFrame, prices: pd.DataFrame, capital: float) -> list[dict]:
     """일자별 자산 = 현금 + 보유 포지션 평가액. 수수료는 체결 시점에 차감."""
-    if orders.empty or prices.empty:
+    if prices.empty:
         return []
     days = [d.date() for d in prices.index]
     cash, holdings, curve = capital, {}, []
     by_day: dict[str, list[dict]] = {}
-    for r in orders.to_dict("records"):
-        by_day.setdefault(str(r["filled_at"]), []).append(r)
+    if not orders.empty:
+        for r in orders.to_dict("records"):
+            by_day.setdefault(str(r["filled_at"]), []).append(r)
 
     for d in days:
         for r in by_day.get(d.isoformat(), []):
@@ -114,7 +115,7 @@ def build_report(ledgers: dict[int, pd.DataFrame], prices: pd.DataFrame,
         realized = round(sum(c["pnl"] for c in closed), 2)
         # 청산분 왕복 수수료 + 보유분 매수 수수료. 보유분 매수 수수료도 이미 현금에서
         # 나갔으므로 빼면 "수수료 차감 전" 수치가 실제보다 좋아 보인다.
-        fees = round(float((orders["quantity"] * orders["price"]).sum()) * COMMISSION, 2)
+        fees = 0.0 if orders.empty else round(float((orders["quantity"] * orders["price"]).sum()) * COMMISSION, 2)
         unrealized = round(sum(p["pnl"] for p in open_pos if p["pnl"] is not None), 2)
         wins = [c for c in closed if c["pnl"] > 0]
         curve = _equity_curve(orders, prices, float(capital))
@@ -152,36 +153,50 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="모의매매 장부로 대시보드 JSON 생성")
     ap.add_argument("--orders-dir", default="_ledgers", help="paper_orders_*.csv 가 있는 폴더")
     ap.add_argument("--out", default="docs/paper.json")
-    ap.add_argument("--capitals", type=int, nargs="+", default=[2000, 8000, 20000])
+    ap.add_argument("--capitals", type=int, nargs="+", default=[10000])
+    ap.add_argument("--start", default=None, help="출발일(YYYY-MM-DD). 첫 거래 전에도 현금 $10,000 기록을 남긴다")
     args = ap.parse_args()
 
     import yfinance as yf
 
+    empty_cols = ["ticker", "date", "strategy", "side", "quantity", "price", "stop_price", "filled_at", "result"]
     orders_dir = Path(args.orders_dir)
     ledgers, tickers = {}, set()
     for cap in args.capitals:
         f = orders_dir / f"paper_orders_{cap}.csv"
         if not f.exists():
+            if args.start:
+                ledgers[cap] = pd.DataFrame(columns=empty_cols)
             continue
         df = pd.read_csv(f)
         if df.empty:
-            # 장부를 막 초기화하면 헤더만 있는 상태가 된다. 이걸 그대로 두면
-            # start가 NaT가 되어 전 종목 시세 조회가 통째로 실패하는데도
-            # 스크립트는 성공으로 끝나(exit 0) 망가진 JSON이 배포된다.
-            print(f"  (건너뜀) {f.name}: 거래 기록 없음")
+            if args.start:
+                ledgers[cap] = pd.DataFrame(columns=empty_cols)
+            else:
+                # 장부를 막 초기화하면 헤더만 있는 상태가 된다. 이걸 그대로 두면
+                # start가 NaT가 되어 전 종목 시세 조회가 통째로 실패하는데도
+                # 스크립트는 성공으로 끝나(exit 0) 망가진 JSON이 배포된다.
+                print(f"  (건너뜀) {f.name}: 거래 기록 없음")
             continue
         ledgers[cap] = df
         tickers |= set(df["ticker"])
     if not ledgers:
         raise SystemExit(f"{orders_dir} 에서 거래 기록이 있는 장부를 찾지 못했습니다.")
 
-    start = min(pd.to_datetime(df["filled_at"]).min() for df in ledgers.values())
-    if pd.isna(start):
+    filled_starts = [pd.to_datetime(df["filled_at"]).min() for df in ledgers.values() if not df.empty]
+    starts = [s for s in filled_starts if pd.notna(s)]
+    if args.start:
+        starts.append(pd.Timestamp(args.start))
+    if not starts:
         raise SystemExit("장부의 filled_at을 날짜로 읽지 못했습니다.")
-    px = yf.download(sorted(tickers), start=start - pd.Timedelta(days=5),
+    start = min(starts)
+
+    dl_tickers = sorted(tickers | {"SPY"})
+    px = yf.download(dl_tickers, start=start - pd.Timedelta(days=5),
                      progress=False, auto_adjust=True)["Close"]
     if isinstance(px, pd.Series):
-        px = px.to_frame(sorted(tickers)[0])
+        px = px.to_frame(dl_tickers[0])
+    px = px.loc[start:]
     last_price = {t: round(float(px[t].dropna().iloc[-1]), 2) for t in px.columns if px[t].notna().any()}
 
     report = build_report(ledgers, px, last_price,
