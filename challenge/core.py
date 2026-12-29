@@ -57,6 +57,10 @@ SCHEMA_SUM = _obj(picks=_rows(ticker=_S, why=_S), bull=_S, bear=_S, summary=_S)
 # ── 규칙 ─────────────────────────────────────────────────────────────
 
 
+MOMENTUM_ASSETS = ("SPY", "QQQ", "EFA")
+SAFE_ASSET = "BIL"
+
+
 def above_average(close: pd.Series, today, months: int = 10) -> tuple[bool, float, float]:
     """지난달까지의 월말 종가가 최근 months개월 평균보다 높은가. (판정, 월말 종가, 평균)
 
@@ -67,6 +71,33 @@ def above_average(close: pd.Series, today, months: int = 10) -> tuple[bool, floa
     if len(ends) < months:
         raise ValueError(f"월말 종가가 {months}개월치 필요한데 {len(ends)}개월뿐입니다")
     return bool(ends.iloc[-1] > ends.mean()), float(ends.iloc[-1]), float(ends.mean())
+
+
+def golden_cross(close: pd.Series, today, fast: int = 50, slow: int = 200) -> tuple[bool, float, float]:
+    """전일 완성 종가 기준으로 fast일 이동평균이 slow일 이동평균보다 높은가. (판정, fast, slow)
+
+    개장 직후 미완성 봉으로 흔들리지 않도록 today 이전 봉만 쓴다.
+    """
+    done = close[close.index < pd.Timestamp(today)].dropna()
+    if len(done) < slow:
+        raise ValueError(f"골든크로스 계산에 {slow}거래일이 필요한데 {len(done)}거래일뿐입니다")
+    sma_fast = float(done.tail(fast).mean())
+    sma_slow = float(done.tail(slow).mean())
+    return sma_fast > sma_slow, sma_fast, sma_slow
+
+
+def dual_momentum(close: pd.DataFrame, today, months: int = 12) -> tuple[str, dict[str, float], bool]:
+    """전월 말 기준 최근 12개월 수익률 1위(SPY·QQQ·EFA)가 BIL보다 높으면 보유, 아니면 BIL."""
+    needed = [*MOMENTUM_ASSETS, SAFE_ASSET]
+    done = close[needed].loc[close.index < pd.Timestamp(today).replace(day=1)].dropna(how="all").ffill()
+    ends = done.groupby(done.index.to_period("M")).last()
+    if len(ends) < months + 1:
+        raise ValueError(f"듀얼 모멘텀 계산에 완성 월말 {months + 1}개월이 필요한데 {len(ends)}개월뿐입니다")
+    recent, past = ends.iloc[-1], ends.iloc[-(months + 1)]
+    rets = {t: round(float(recent[t] / past[t] - 1) * 100, 2) for t in needed}
+    best = max(MOMENTUM_ASSETS, key=lambda t: rets[t])
+    above_bil = rets[best] > rets[SAFE_ASSET]
+    return (best if above_bil else SAFE_ASSET), rets, above_bil
 
 
 # ── 토론 ─────────────────────────────────────────────────────────────

@@ -35,14 +35,14 @@ body { margin:0; background:var(--bg); color:var(--text); font-family:"Pretendar
 
 /* KPI 카드 */
 .kpis { display:grid; grid-template-columns:1.3fr 1fr 1fr 1.2fr; gap:14px; margin-bottom:14px; }
-.four { grid-template-columns:repeat(4,1fr); }
+.six { grid-template-columns:repeat(3,1fr); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
 .kpi .label { font-size:0.85rem; color:var(--muted); margin-bottom:6px; }
 .kpi .big { font-size:2rem; font-weight:700; letter-spacing:-0.02em; font-variant-numeric:tabular-nums; }
 .kpi .mid { font-size:1.6rem; font-weight:700; font-variant-numeric:tabular-nums; }
 .kpi .sub { font-size:0.85rem; color:var(--muted); margin-top:4px; }
 .cmp { display:flex; flex-direction:column; gap:8px; margin-top:4px; }
-.cmp-row { display:grid; grid-template-columns:62px 1fr 64px; align-items:center; gap:8px; font-size:0.85rem; }
+.cmp-row { display:grid; grid-template-columns:76px 1fr 64px; align-items:center; gap:8px; font-size:0.85rem; }
 .cmp-row.cur { font-weight:600; }
 
 /* 섹션 */
@@ -80,24 +80,24 @@ table.data { width:100%; border-collapse:collapse; font-size:0.9rem; }
 footer { color:var(--muted); font-size:0.8rem; margin-top:28px; }
 a { color:var(--accent); }
 
-@media (max-width: 960px) { .kpis { grid-template-columns:1fr 1fr; } .data td.why { white-space:nowrap; } }
+@media (max-width: 960px) { .kpis, .six { grid-template-columns:1fr 1fr; } .data td.why { white-space:nowrap; } }
 @media (max-width: 560px) {
-  .nav { gap:0; justify-content:space-between; }   /* 탭 다섯 개가 한 줄에 들어가게 */
-  .nav a { padding:7px 5px; font-size:clamp(0.75rem, 3.6vw, 0.9rem); }
+  .nav { gap:4px; }
+  .nav a { padding:6px 8px; font-size:0.82rem; }
   .kpis { grid-template-columns:1fr; }
   .kpi .big { font-size:1.7rem; }
-  .four { grid-template-columns:1fr 1fr; gap:10px; }   /* 네 트랙이 한눈에 들어오게 2×2 */
-  .four .card { padding:14px; }
-  .four .big { font-size:1.5rem; }
-  .four .mid { font-size:1.1rem; }
+  .six { grid-template-columns:1fr 1fr; gap:10px; }
+  .six .card { padding:14px; }
+  .six .big { font-size:1.45rem; }
+  .six .mid { font-size:1.05rem; }
   .alloc td.barcell { width:35%; }
 }
 
 /* 숫자 열은 제목도 오른쪽에 맞춘다 (.data th의 왼쪽 정렬이 .num을 이기지 않게) */
 .data th.num, .alloc th.num { text-align:right; }
 
-/* 트랙. 네 색은 어두운 카드 위에서 모든 짝이 색약 구분 검사를 통과한 조합 */
-:root { --t-spy:#3987e5; --t-qqq:#d95926; --t-ai:#199e70; --t-rsi2:#c155b5; }
+/* 트랙. 여섯 색은 어두운 카드 위에서 구분이 잘 되는 조합 */
+:root { --t-spy:#3987e5; --t-ai:#199e70; --t-qqq:#d95926; --t-golden_cross:#d9a43a; --t-dual_momentum:#38bdf8; --t-rsi2:#c155b5; }
 .key { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:8px; vertical-align:middle; }
 .legend { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:0.85rem; color:var(--muted); margin-bottom:8px; }
 .chart { position:relative; outline:none; }

@@ -199,6 +199,23 @@ def test_ten_month_rule_ignores_current_month():
     assert above and last == 111.0 and avg == 106.5, (above, last, avg)   # 2~11월 말 평균
 
 
+def test_golden_cross_and_dual_momentum_ignore_incomplete_bars():
+    idx = pd.date_range("2025-10-01", "2027-02-10", freq="B")
+    spy = pd.Series([100.0 + i * 0.2 for i in range(len(idx))], index=idx)
+    spy.loc["2027-02-10"] = 1.0   # 오늘 미완성 봉 급락은 무시해야 한다
+    above, sma50, sma200 = core.golden_cross(spy, date(2027, 2, 10))
+    assert above and sma50 > sma200
+
+    px = pd.DataFrame({
+        "SPY": 100.0, "QQQ": 100.0, "EFA": 100.0, "BIL": 100.0,
+    }, index=idx)
+    px.loc["2026-12-01":, "EFA"] = 125.0
+    px.loc["2027-01-01":, "SPY"] = 115.0
+    px.loc["2027-02-01":, "EFA"] = 10.0   # 이번 달 급락은 2월 판단에 쓰지 않는다
+    winner, rets, above_bil = core.dual_momentum(px, date(2027, 2, 5))
+    assert winner == "EFA" and above_bil and rets["EFA"] == 25.0, (winner, rets)
+
+
 def test_simulate_fees_drift_and_missing_day():
     idx = pd.to_datetime(["2027-01-04", "2027-01-05", "2027-02-01"])
     px = pd.DataFrame({"A": [10.0, 20.0, 20.0], "B": [10.0, 10.0, 10.0]}, index=idx)
@@ -303,20 +320,25 @@ def test_challenge_months():
             # 다음 날에는 남은 것만 부른다
             code, out = go("2027-01-05")
             assert code == 0 and sorted(asked) == sorted(["1린치"] + [f"2{n}" for n in core.PERSONAS] + ["s요약"]), asked
-            assert [t["key"] for t in out["tracks"]] == ["spy", "qqq", "ai"]
-            assert [t["curve"][0]["date"] for t in out["tracks"]] == ["2027-01-05"] * 3
+            assert [t["key"] for t in out["tracks"]] == ["spy", "ai", "qqq", "golden_cross", "dual_momentum"]
+            assert [t["curve"][0]["date"] for t in out["tracks"]] == ["2027-01-05"] * 5
             assert all(t["equity"] == 9990.0 for t in out["tracks"])
             assert out["ai"]["picks"][0]["ticker"] == "T19" and len(out["ai"]["picks"]) == 10
-            assert out["tracks"][1]["open"][0]["ticker"] == "BIL"            # 평균과 같으면 '위'가 아니다
+            by_key = {t["key"]: t for t in out["tracks"]}
+            assert by_key["qqq"]["open"][0]["ticker"] == "BIL"               # 평균과 같으면 '위'가 아니다
+            assert by_key["golden_cross"]["open"][0]["ticker"] == "BIL"      # 50일선 == 200일선이면 BIL
+            assert by_key["dual_momentum"]["open"][0]["ticker"] == "BIL"     # 수익률 0% == BIL이면 BIL
             assert all((t["fees"], t["drawdown"], t["closed"]) == (10.0, -0.1, []) for t in out["tracks"])
             # 이미 담은 달과 휴장일에는 AI를 부르지 않는다
             assert go("2027-01-06")[0] == 0 and asked == []
             assert go("2027-01-18")[0] == 0 and asked == []
 
-            # 2월: AI가 전부 실패해도 규칙은 제때 QQQ로 바뀌고 성적도 갱신된다. AI는 지난달 종목 그대로
+            # 2월: AI가 전부 실패해도 규칙은 제때 QQQ/듀얼모멘텀으로 바뀌고 성적도 갱신된다. AI는 지난달 종목 그대로
             code, out = go("2027-02-01", *core.PERSONAS)
-            spy, qqq, ai = out["tracks"]
+            by_key = {t["key"]: t for t in out["tracks"]}
+            spy, ai, qqq, gc, mom = (by_key[k] for k in ("spy", "ai", "qqq", "golden_cross", "dual_momentum"))
             assert code == 1 and qqq["open"][0]["ticker"] == "QQQ" and out["ai"]["month"] == "2027-01"
+            assert mom["open"][0]["ticker"] == "QQQ"                         # QQQ가 12개월 1위(+20%) > BIL(0%)
             assert [(p["ticker"], p["exit_date"]) for p in qqq["closed"]] == [("BIL", "2027-02-01")]
             assert (qqq["realized"], qqq["win_rate"]) == (-19.99, 0.0)       # 제자리에 팔면 왕복 수수료만큼 진 것이다
             assert len(ai["open"]) == 10 and ai["equity"] == round(9990 * 1.1, 2), ai["equity"]
@@ -326,11 +348,17 @@ def test_challenge_months():
             assert code == 0 and out["ai"]["month"] == "2027-02" and out["skill"][0]["month"] == "2027-01"
             assert out["skill"][0]["value"] > 0                               # 1등 종목만 올랐으니 양수
 
-            # 담았던 종목이 Yahoo에서 사라져도 저장해 둔 시세로 계산이 이어진다
-            before = out["tracks"][2]["equity"]
-            gone.add("T19")
+            # SPY가 오르면 골든크로스가 월중에도 SPY로 갈아탄다
+            px.loc["2027-02-02":, "SPY"] = 130.0
             code, out = go("2027-02-03")
-            assert code == 0 and out["tracks"][2]["equity"] == before
+            by_key = {t["key"]: t for t in out["tracks"]}
+            assert code == 0 and by_key["golden_cross"]["open"][0]["ticker"] == "SPY"
+
+            # 담았던 종목이 Yahoo에서 사라져도 저장해 둔 시세로 계산이 이어진다
+            before = by_key["ai"]["equity"]
+            gone.add("T19")
+            code, out = go("2027-02-04")
+            assert code == 0 and {t["key"]: t for t in out["tracks"]}["ai"]["equity"] == before
 
             # 3월: 다섯째 거래일까지만 시도한다. 여섯째 날에는 부르지 않고 조용히 성적만 갱신한다
             assert go("2027-03-05", *core.PERSONAS)[0] == 1 and len(asked) == 5

@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>모의매매: SPY를 이길 수 있을까</title>
-<meta name="description" content="SPY 보유, QQQ 10개월선, AI 토론으로 고른 10종목과 RSI(2) 전략의 모의매매 기록. 실제 주문은 나가지 않습니다.">
+<meta name="description" content="SPY 보유, AI 토론, QQQ 10개월선, 골든크로스, 듀얼 모멘텀, RSI(2) 여섯 트랙의 모의매매 기록. 실제 주문은 나가지 않습니다.">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <!-- style.css나 common.js를 바꾸면 이 파일의 ?v= 숫자를 올린다. GitHub Pages가 10분간 캐시해서 새 화면에 옛 파일이 섞인다 -->
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <div class="wrap">
@@ -30,9 +30,10 @@
   <div id="body"></div>
 
   <footer>
-    SPY 보유: 사서 그대로 둠 · QQQ 10개월선: 월말 종가가 10개월 평균보다 높으면 QQQ, 낮으면 단기국채(BIL) ·
-    AI 토론: S&amp;P 100 종목에 다섯 AI가 매긴 점수의 평균 상위 10개를 매달 같은 비중으로<br>
-    RSI(2): 200일선 위 + RSI(2)&lt;5 진입, SMA10 익절 / ATR×2.5 손절 / 20거래일 시간청산, 하루 최대 5종목, 거래당 리스크 1%<br>
+    SPY 보유: 사서 그대로 둠 · AI 토론: S&amp;P 100에 다섯 AI가 매긴 점수의 평균 상위 10개를 매달 같은 비중으로 ·
+    QQQ 10개월선: 월말 종가 &gt; 10개월 평균이면 QQQ, 아니면 단기국채(BIL)<br>
+    골든크로스: SPY 50일선 &gt; 200일선이면 SPY, 아니면 BIL · 듀얼 모멘텀: SPY·QQQ·EFA 12개월 1위가 BIL보다 높으면 월간 교체, 아니면 BIL ·
+    RSI(2): 200일선 위 + RSI(2)&lt;5 진입, SMA10 익절 / ATR×2.5 손절 / 20거래일 시간청산<br>
     성적은 토스증권 미국주식 수수료 0.1%(왕복 0.2%)를 뺀 값이고, 세금은 넣지 않았습니다. 배당은 RSI(2)만 빠져 있습니다 ·
     시세와 재무 지표 출처 Yahoo Finance(지연) ·
     글꼴 <a href="https://github.com/orioncactus/pretendard">Pretendard</a> (SIL OFL 1.1) ·
@@ -46,25 +47,31 @@ const box = (id) => document.getElementById(id);
 const key = (t) => `<span class="key" style="background:var(--t-${esc(t.key)})"></span>`;
 const when = (t) => esc(t.rep.start ?? t.curve[0]?.date ?? "처음");   // 출발한 날
 
-const SHORT = { ai: "AI", qqq: "QQQ", spy: "SPY", rsi2: "RSI(2)" };
+const ORDER = ["spy", "ai", "qqq", "golden_cross", "dual_momentum", "rsi2"];
+const SHORT = { spy: "SPY", ai: "AI", qqq: "QQQ", golden_cross: "골든크로스", dual_momentum: "모멘텀", rsi2: "RSI(2)" };
 const RULE = {
+  spy: "사서 그대로 둡니다",
   ai: "다섯 AI가 토론해 매달 10종목을 고릅니다",
   qqq: "10개월 평균 위면 QQQ, 아니면 국채를 듭니다",
-  spy: "사서 그대로 둡니다",
+  golden_cross: "SPY 50일선 > 200일선이면 SPY, 아니면 국채를 듭니다",
+  dual_momentum: "SPY·QQQ·EFA 12개월 1위 > 국채면 보유, 아니면 국채",
   rsi2: "오르던 종목이 급락하면 사서 반등할 때 팝니다",
 };
 
-// 첫 기록이 올라오기 전에 그릴 빈 장부. 네 트랙 모두 2027-01-04에 $10,000로 함께 출발한다.
+// 첫 기록이 올라오기 전에 그릴 빈 장부. 여섯 트랙 모두 2027-01-04에 $10,000로 함께 출발한다.
 // 2027-01-09가 지나면 쓰이지 않으니 지워도 된다
 const START_DAY = "2027-01-04";
 const START_AT = Date.now() < Date.parse("2027-01-04T16:00Z") ? "1월\u00a04일\u00a0밤" : "이번\u00a0주\u00a0안";
 const makeEmpty = (pairs) => ({
-  start: START_AT, capital: 10000, ai: null, qqq: null, skill: [],
+  start: START_AT, capital: 10000, ai: null, qqq: null, golden_cross: null, dual_momentum: null, skill: [],
   tracks: pairs.map(([key, name]) => ({
     key, name, capital: 10000, equity: 10000, total_pct: 0, gross_pct: 0, drawdown: 0,
     realized: 0, unrealized: 0, fees: 0, win_rate: null, curve: [], open: [], closed: [] })),
 });
-const EMPTY = makeEmpty([["spy", "SPY 보유"], ["qqq", "QQQ 10개월선"], ["ai", "AI 토론"]]);
+const EMPTY = makeEmpty([
+  ["spy", "SPY 보유"], ["ai", "AI 토론"], ["qqq", "QQQ 10개월선"],
+  ["golden_cross", "골든크로스"], ["dual_momentum", "듀얼 모멘텀"],
+]);
 const EMPTY_RSI2 = makeEmpty([["rsi2", "RSI(2)"]]);
 
 // ── 트랙 준비 ── 두 파일의 트랙에 { id(주소의 #), rep(원본 파일), peers(같이 견줄 트랙) }을 붙여 같은 모양으로 만든다
@@ -72,7 +79,7 @@ const EMPTY_RSI2 = makeEmpty([["rsi2", "RSI(2)"]]);
 const drawdown = (curve, top) => curve.length ? Math.min(0, ...curve.map(({ equity }) => (equity / (top = Math.max(top, equity)) - 1) * 100)) : null;
 
 function challenge(rep) {
-  rep.tracks.reverse();   // AI 토론, QQQ, SPY(기준) 순서로
+  rep.tracks.sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
   const score = Object.fromEntries((rep.ai?.picks ?? []).map((p) => [p.ticker, p.score]));
   rep.tracks.forEach((t) => {
     t.open.sort((a, b) => score[b.ticker] - score[a.ticker]);   // AI가 높게 본 순서로
@@ -116,7 +123,7 @@ function versus(t) {
   return `${t.key === "spy" ? "이겨야 할 기준" : spy ? `SPY보다 ${signed(t.total_pct - spy.total_pct, "%p")}` : `${when(t)}부터`} · ${deepest(t)}`;
 }
 
-const cards = (tracks) => `<div class="kpis four">${tracks.map((t) => t.rep.start
+const cards = (tracks) => `<div class="kpis six">${tracks.map((t) => t.rep.start
   ? kpi(key(t) + esc(t.name), `${when(t)} 출발`, `${usd(t.capital, 0)}로 시작합니다<br>${RULE[t.key]}`)
   : kpi(key(t) + esc(t.name), signed(t.total_pct, "%"), `${usd(t.capital, 0)} → ${usd(t.equity, 0)}<br>${versus(t)}<br>${RULE[t.key]}${
       t.whole ? `<br>${when(t.whole)}부터는 ${signed(t.whole.total_pct, "%")}` : ""}`, "big")).join("")}</div>`;
@@ -199,9 +206,11 @@ function drawChart(t) {   // 고른 트랙(t)은 굵게 맨 위에, 나머지는
 
 const NOTE = {   // 왜 이 종목을 들고 있는지
   all: () => "모든 트랙을 합친 목록 · 비중은 각 트랙 안에서의 비율",
+  spy: () => RULE.spy,
   ai: ({ rep: { ai } }) => ai ? `${esc(ai.month)} 토론 · ${fmt(ai.count, 0)}종목 중 평균 점수 상위 ${ai.picks.length}개 · 손익률은 평균 투입액 기준` : RULE.ai,
   qqq: ({ rep: { qqq: q } }) => q ? `월말 종가 ${usd(q.close)}가 10개월 평균 ${usd(q.average)}보다 ${q.above ? "높아서 QQQ를" : "낮거나 같아서 단기국채를"} 들고 있습니다` : RULE.qqq,
-  spy: () => RULE.spy,
+  golden_cross: ({ rep: { golden_cross: g } }) => g ? `SPY 50일선 ${usd(g.sma50)}가 200일선 ${usd(g.sma200)}보다 ${g.above ? "높아서 SPY를" : "낮거나 같아서 단기국채를"} 들고 있습니다` : RULE.golden_cross,
+  dual_momentum: ({ rep: { dual_momentum: m } }) => m ? `12개월 수익률 ${Object.entries(m.returns_12m).map(([k, v]) => `${esc(k)} ${v > 0 ? "+" : ""}${fmt(v, 1)}%`).join(" · ")} → ${esc(m.holding)}` : RULE.dual_momentum,
   rsi2: (t) => `${t.open.length}종목 · 현재가는 마지막 갱신 시점 지연 시세`,
 };
 
@@ -257,9 +266,11 @@ function reasons(t) {
 }
 const NEVER = {
   all: "아직 판 종목이 없습니다.",
+  spy: "사서 그대로 두는 방법이라 파는 종목이 없습니다.",
   ai: "아직 판 종목이 없습니다. 매달 토론에서 상위 10개에 들지 못한 종목을 팝니다.",
   qqq: "아직 판 종목이 없습니다. 월말 종가가 10개월 평균을 넘거나 내려가면 갈아탑니다.",
-  spy: "사서 그대로 두는 방법이라 파는 종목이 없습니다.",
+  golden_cross: "아직 판 종목이 없습니다. SPY 50일선과 200일선이 교차하면 갈아탑니다.",
+  dual_momentum: "아직 판 종목이 없습니다. 월말 기준 12개월 수익률 1위가 바뀌면 갈아탑니다.",
   rsi2: "아직 판 종목이 없습니다.",
 };
 
@@ -284,16 +295,16 @@ const read = (file, what, prepare, empty) => fetch(DATA + file, { cache: "no-sto
 }).then((rep) => { prepare(rep); return rep.tracks; }).catch(fail(what));
 
 Promise.all([
-  read("challenge.json", "AI 토론, QQQ, SPY", challenge, Date.now() < Date.parse("2027-01-09") ? EMPTY : null),   // 출발한 뒤의 404는 진짜 오류다
+  read("challenge.json", "도전 트랙", challenge, Date.now() < Date.parse("2027-01-09") ? EMPTY : null),   // 출발한 뒤의 404는 진짜 오류다
   read("paper.json", "RSI(2)", rsi2, Date.now() < Date.parse("2027-01-09") ? EMPTY_RSI2 : null),
-]).then(([three, paper]) => {
-  const four = [...three, ...paper];
-  four.forEach((t) => { t.peers = four; });
-  const all = together(four), views = [all, ...four];
-  if (!four.length) return;
+]).then(([five, paper]) => {
+  const allTracks = [...five, ...paper].sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key));
+  allTracks.forEach((t) => { t.peers = allTracks; });
+  const all = together(allTracks), views = [all, ...allTracks];
+  if (!allTracks.length) return;
 
   const link = (t, name) => `<a href="#${esc(t.id)}">${name}</a>`;
-  box("tabs").innerHTML = [all, ...four].map((t) => link(t, esc(t.name))).join("");
+  box("tabs").innerHTML = [all, ...allTracks].map((t) => link(t, esc(t.name))).join("");
   const mark = (nav, now) => box(nav).querySelectorAll("a").forEach((a) =>
     a.hash === `#${now}` ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
 
@@ -304,7 +315,7 @@ Promise.all([
     box("dot").classList.toggle("stale", a.stale);
     const aside = rsi ? reasons(t) : "";
     try {
-      box("body").innerHTML = (t === all ? cards(four) : kpis(t)) + curve(t) + (t === all ? "" : allocation(t, rsi)) + holdings(t) +
+      box("body").innerHTML = (t === all ? cards(allTracks) : kpis(t)) + curve(t) + (t === all ? "" : allocation(t, rsi)) + holdings(t) +
         (ai ? debate(t.rep.ai) : "") + journal(t, sold(t), NEVER[t.key], aside) + (ai ? skill(t.rep.skill) : "");
       drawChart(t);
     } catch (e) { fail(esc(t.name))(e); }

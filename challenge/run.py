@@ -39,7 +39,7 @@ MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
 MAX_CALLS = 15        # 한 번 실행에서 AI를 부르는 최대 횟수 (정상이면 11번)
 TRY_DAYS = 5          # 매달 앞 5거래일까지만 토론을 시도한다
 USD_PER_M = (1.5, 7.5)  # 입력, 출력 100만 토큰당 달러 (gemini-4-hydrogen, 전역)
-BASE = ["SPY", "QQQ", "BIL"]
+BASE = ["SPY", "QQQ", "EFA", "BIL"]
 
 
 # ── 시세와 재무 ──────────────────────────────────────────────────────
@@ -55,9 +55,9 @@ def fetch_prices(tickers: list[str], start) -> pd.DataFrame:
 
 
 def fetch_base(today, force: bool) -> pd.DataFrame:
-    """SPY·QQQ·BIL 시세. 오늘 봉이 아직 없으면 잠깐 기다린다 — 그냥 가면 어제 날짜로 기록된다."""
+    """SPY·QQQ·EFA·BIL 시세. 오늘 봉이 아직 없으면 잠깐 기다린다 — 그냥 가면 어제 날짜로 기록된다."""
     for left in (3, 2, 1, 0):
-        px = fetch_prices(BASE, today - timedelta(days=430))
+        px = fetch_prices(BASE, today - timedelta(days=460))
         if force or px.index[-1].date() == today:
             return px
         if left:
@@ -252,11 +252,29 @@ def decide(folder: Path, events: list[dict], today, px: pd.DataFrame, force: boo
             error = f"{type(e).__name__}: {e}\n" + (
                 "다음 거래일에 이어서 합니다" if nth < TRY_DAYS else "이번 달은 더 시도하지 않고 지난달 종목을 그대로 둡니다")
 
-    # 첫 달에는 세 트랙이 같은 날 출발해야 비교가 된다. 그 뒤로는 AI가 실패해도 규칙은 제때 바꾼다
+    # 첫 달에는 다섯 트랙이 같은 날 출발해야 비교가 된다. 그 뒤로는 AI가 실패해도 규칙은 제때 바꾼다
     if "qqq" not in done and (events or "ai" in new["tracks"]):
         above, last, avg = core.above_average(px["QQQ"], today)
-        new["tracks"].update(spy={"SPY": 1.0}, qqq={"QQQ" if above else "BIL": 1.0})
+        gc_above, sma50, sma200 = core.golden_cross(px["SPY"], today)
+        gc_asset = "SPY" if gc_above else core.SAFE_ASSET
+        winner, rets, above_bil = core.dual_momentum(px, today)
+        new["tracks"].update(
+            spy={"SPY": 1.0},
+            qqq={"QQQ" if above else core.SAFE_ASSET: 1.0},
+            golden_cross={gc_asset: 1.0},
+            dual_momentum={winner: 1.0},
+        )
         new["qqq"] = {"above": above, "close": round(last, 2), "average": round(avg, 2)}
+        new["golden_cross"] = {"above": gc_above, "sma50": round(sma50, 2), "sma200": round(sma200, 2), "holding": gc_asset}
+        new["dual_momentum"] = {"holding": winner, "above_bil": above_bil, "returns_12m": rets}
+    elif events:
+        # 골든크로스는 월간이 아니라 매일 교차 여부를 확인하고, 포지션이 바뀔 때만 기록한다
+        gc_above, sma50, sma200 = core.golden_cross(px["SPY"], today)
+        gc_asset = "SPY" if gc_above else core.SAFE_ASSET
+        prev_gc = [e["tracks"]["golden_cross"] for e in events if "golden_cross" in e["tracks"]]
+        if not prev_gc or next(iter(prev_gc[-1])) != gc_asset:
+            new["tracks"]["golden_cross"] = {gc_asset: 1.0}
+            new["golden_cross"] = {"above": gc_above, "sma50": round(sma50, 2), "sma200": round(sma200, 2), "holding": gc_asset}
     return (new if new["tracks"] else None), error
 
 
@@ -266,7 +284,13 @@ def report(folder: Path, events: list[dict]) -> dict:
     # 며칠 앞에서부터 받아야 첫날 봉이 늦은 종목도 직전 값으로 채워진다
     px = remember(folder / "prices.csv", fetch_prices(held, pd.Timestamp(events[0]["date"]).date() - timedelta(days=10)), held)
     tracks = []
-    for key, name in (("spy", "SPY 보유"), ("qqq", "QQQ 10개월선"), ("ai", "AI 토론")):
+    for key, name in (
+        ("spy", "SPY 보유"),
+        ("ai", "AI 토론"),
+        ("qqq", "QQQ 10개월선"),
+        ("golden_cross", "골든크로스"),
+        ("dual_momentum", "듀얼 모멘텀"),
+    ):
         plan = [(e["date"], e["tracks"][key]) for e in events if key in e["tracks"]]
         if not plan:
             continue
@@ -287,7 +311,10 @@ def report(folder: Path, events: list[dict]) -> dict:
 
     out = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
            "capital": core.CAPITAL, "commission_pct": core.FEE * 100, "tracks": tracks,
-           "qqq": [e["qqq"] for e in events if "qqq" in e][-1], "skill": [e["skill"] for e in events if e.get("skill")], "ai": None}
+           "qqq": ([e["qqq"] for e in events if "qqq" in e] or [None])[-1],
+           "golden_cross": ([e["golden_cross"] for e in events if "golden_cross" in e] or [None])[-1],
+           "dual_momentum": ([e["dual_momentum"] for e in events if "dual_momentum" in e] or [None])[-1],
+           "skill": [e["skill"] for e in events if e.get("skill")], "ai": None}
     past = [e for e in events if "ai" in e["tracks"]]
     if past:
         r = json.loads((folder / "debates" / f"{past[-1]['month']}.json").read_text("utf-8"))
